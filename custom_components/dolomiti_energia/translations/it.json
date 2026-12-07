@@ -142,6 +142,24 @@
       },
       "storico_bollette": {
         "name": "Storico bollette"
+      },
+      "luce_prezzo_variabile": {
+        "name": "Costo luce al kWh"
+      },
+      "luce_quota_fissa": {
+        "name": "Quota fissa luce"
+      },
+      "luce_prezzo_medio": {
+        "name": "Prezzo medio luce"
+      },
+      "gas_prezzo_variabile": {
+        "name": "Costo gas al Smc"
+      },
+      "gas_quota_fissa": {
+        "name": "Quota fissa gas"
+      },
+      "gas_prezzo_medio": {
+        "name": "Prezzo medio gas"
       }
     }
   }

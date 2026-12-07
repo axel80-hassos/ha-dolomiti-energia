@@ -142,6 +142,24 @@
       },
       "storico_bollette": {
         "name": "Bill history"
+      },
+      "luce_prezzo_variabile": {
+        "name": "Electricity cost per kWh"
+      },
+      "luce_quota_fissa": {
+        "name": "Electricity fixed fee"
+      },
+      "luce_prezzo_medio": {
+        "name": "Electricity average price"
+      },
+      "gas_prezzo_variabile": {
+        "name": "Gas cost per Smc"
+      },
+      "gas_quota_fissa": {
+        "name": "Gas fixed fee"
+      },
+      "gas_prezzo_medio": {
+        "name": "Gas average price"
       }
     }
   }

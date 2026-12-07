@@ -227,6 +227,22 @@ def _history_attrs(d: DolomitiData) -> dict[str, Any]:
     return {"bollette": bollette, "anni": anni}
 
 
+def _price_attrs(d: DolomitiData, kind: str) -> dict[str, Any]:
+    p = d.prices.get(kind)
+    if not p:
+        return {}
+    return {
+        "dalla_bolletta": p.get("periodo"),
+        "emissione": _iso(p.get("emissione")),
+        "prezzo_consumi_senza_iva": p.get("prezzo_consumi"),
+        "imposte_per_unita": p.get("imposte"),
+        "iva_percento": p.get("iva"),
+        "quota_fissa_mese_iva_inclusa": p.get("quota_fissa_mese"),
+        "prezzo_medio_tutto_compreso": p.get("prezzo_medio"),
+        "nota": "costo variabile = consumi + imposte, IVA inclusa (senza quote fisse)",
+    }
+
+
 # ---------------------------------------------------------------------------
 #  Descrizioni dei sensori
 # ---------------------------------------------------------------------------
@@ -370,6 +386,44 @@ SENSORS: tuple[DolomitiSensorDescription, ...] = (
             lambda d: {"formula": "Smc x potere calorifico / 3,6",
                        "potere_calorifico": d.gas.detail("calorificPower") if d.gas else None},
             exists_fn=_has_gas),
+
+    # ------------------------- Prezzi (dal PDF dell'ultima bolletta) -------------------------
+    DolomitiSensorDescription(
+        key="luce_prezzo_variabile", translation_key="luce_prezzo_variabile",
+        native_unit_of_measurement="EUR/kWh", suggested_display_precision=4, icon="mdi:cash-plus",
+        value_fn=lambda d: (d.prices.get("luce") or {}).get("costo_variabile"),
+        attrs_fn=lambda d: _price_attrs(d, "luce"), exists_fn=_has_luce,
+    ),
+    DolomitiSensorDescription(
+        key="luce_quota_fissa", translation_key="luce_quota_fissa",
+        device_class=SensorDeviceClass.MONETARY, native_unit_of_measurement=EUR, icon="mdi:cash-lock",
+        value_fn=lambda d: (d.prices.get("luce") or {}).get("quota_fissa_mese"),
+        attrs_fn=lambda d: _price_attrs(d, "luce"), exists_fn=_has_luce,
+    ),
+    DolomitiSensorDescription(
+        key="luce_prezzo_medio", translation_key="luce_prezzo_medio",
+        native_unit_of_measurement="EUR/kWh", suggested_display_precision=4, icon="mdi:cash-multiple",
+        value_fn=lambda d: (d.prices.get("luce") or {}).get("prezzo_medio"),
+        attrs_fn=lambda d: _price_attrs(d, "luce"), exists_fn=_has_luce,
+    ),
+    DolomitiSensorDescription(
+        key="gas_prezzo_variabile", translation_key="gas_prezzo_variabile",
+        native_unit_of_measurement="EUR/m³", suggested_display_precision=4, icon="mdi:cash-plus",
+        value_fn=lambda d: (d.prices.get("gas") or {}).get("costo_variabile"),
+        attrs_fn=lambda d: _price_attrs(d, "gas"), exists_fn=_has_gas,
+    ),
+    DolomitiSensorDescription(
+        key="gas_quota_fissa", translation_key="gas_quota_fissa",
+        device_class=SensorDeviceClass.MONETARY, native_unit_of_measurement=EUR, icon="mdi:cash-lock",
+        value_fn=lambda d: (d.prices.get("gas") or {}).get("quota_fissa_mese"),
+        attrs_fn=lambda d: _price_attrs(d, "gas"), exists_fn=_has_gas,
+    ),
+    DolomitiSensorDescription(
+        key="gas_prezzo_medio", translation_key="gas_prezzo_medio",
+        native_unit_of_measurement="EUR/m³", suggested_display_precision=4, icon="mdi:cash-multiple",
+        value_fn=lambda d: (d.prices.get("gas") or {}).get("prezzo_medio"),
+        attrs_fn=lambda d: _price_attrs(d, "gas"), exists_fn=_has_gas,
+    ),
 
     # ------------------------- Contratti -------------------------
     DolomitiSensorDescription(

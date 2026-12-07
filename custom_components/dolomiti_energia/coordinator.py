@@ -20,7 +20,9 @@ from .api import (
     _to_number,
     classify_commodity,
     normalize_bill,
+    parse_bill_prices,
     parse_date,
+    pdf_text,
 )
 from .const import DOMAIN, UPDATE_INTERVAL
 
@@ -83,6 +85,7 @@ class DolomitiData:
     m2g_day_date: date | None = None
     m2g_week: dict = field(default_factory=dict)
     m2g_month: dict = field(default_factory=dict)
+    prices: dict = field(default_factory=dict)  # {'luce': {...}, 'gas': {...}}
 
     # ---- bollette ----
     def last_bill(self, commodity: str | None = None) -> dict | None:
@@ -152,6 +155,7 @@ class DolomitiCoordinator(DataUpdateCoordinator[DolomitiData]):
         )
         self.api = api
         self._supplies: list[dict] | None = None
+        self._prices: dict[str, tuple[str, dict]] = {}
 
     async def _async_update_data(self) -> DolomitiData:
         try:
@@ -171,6 +175,7 @@ class DolomitiCoordinator(DataUpdateCoordinator[DolomitiData]):
             ("pagamenti", self._update_payments),
             ("forniture", self._update_supplies),
             ("contatore 2G", self._update_meter2g),
+            ("prezzi dalle bollette", self._update_prices),
         ):
             try:
                 await step(data)
@@ -179,6 +184,47 @@ class DolomitiCoordinator(DataUpdateCoordinator[DolomitiData]):
             except (DolomitiApiError, ValueError, KeyError, TypeError, AttributeError) as err:
                 _LOGGER.warning("Dati %s non disponibili: %s", name, err)
         return data
+
+    async def _update_prices(self, data: DolomitiData) -> None:
+        """Legge i prezzi unitari dal PDF dell'ultima bolletta di luce e gas."""
+        from pathlib import Path
+
+        from .pdf_view import cache_dir
+
+        for kind in ("luce", "gas"):
+            bill = data.last_bill(kind)
+            if not bill or not bill["number"]:
+                continue
+            number = str(bill["number"])
+            cached = self._prices.get(kind)
+            if cached and cached[0] == number:
+                data.prices[kind] = cached[1]
+                continue
+            raw = next((r for r in data.raw_bills if str(r.get("billNumber")) == number), None)
+            if not raw or not raw.get("billUrl"):
+                continue
+            year = str(raw.get("issueDate") or "")[-4:] or "altro"
+            path: Path = cache_dir(self.hass) / year / f"{number}.pdf"
+
+            def _read() -> bytes | None:
+                return path.read_bytes() if path.is_file() else None
+
+            def _write(pdf: bytes) -> None:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(pdf)
+
+            pdf = await self.hass.async_add_executor_job(_read)
+            if pdf is None:
+                pdf = await self.api.get_bill_pdf(raw["billUrl"])
+                await self.hass.async_add_executor_job(_write, pdf)
+            text = await self.hass.async_add_executor_job(pdf_text, pdf)
+            prices = parse_bill_prices(text)
+            if not prices:
+                _LOGGER.warning("Prezzi non trovati nel PDF della bolletta %s (%s)", number, kind)
+                continue
+            prices |= {"bolletta": number, "periodo": bill["period"], "emissione": bill["issue_date"]}
+            self._prices[kind] = (number, prices)
+            data.prices[kind] = prices
 
     async def _update_payments(self, data: DolomitiData) -> None:
         data.payments = await self.api.get_payments()

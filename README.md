@@ -58,6 +58,14 @@ Integrazione **non ufficiale** che legge le bollette di luce e gas dall'area cli
 |---|---|
 | Storico bollette | Numero di bollette; l'elenco completo e i totali per anno sono negli attributi |
 
+### Prezzi (letti dal PDF dell'ultima bolletta)
+| Sensore | Descrizione |
+|---|---|
+| Costo luce al kWh | Costo di ogni kWh in più: consumi + accisa, IVA inclusa, senza quote fisse (ideale per ricariche auto e stime) |
+| Quota fissa luce | Quote fisse mensili (vendita, rete, potenza), IVA inclusa |
+| Prezzo medio luce | Totale bolletta / kWh, tutto compreso |
+| Costo gas al Smc / Quota fissa gas / Prezzo medio gas | Gli stessi valori per il gas |
+
 ## Card "Storico bollette" con PDF
 
 L'integrazione registra in automatico la card `custom:dolomiti-bills-card`

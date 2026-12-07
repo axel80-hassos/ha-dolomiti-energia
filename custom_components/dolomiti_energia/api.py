@@ -358,6 +358,69 @@ def _extract_pdf(body: bytes) -> bytes:
     raise DolomitiApiError("Il portale non ha restituito un PDF")
 
 
+def _it_num(s: str) -> float:
+    return float(s.replace(".", "").replace(",", "."))
+
+
+def parse_bill_prices(text: str) -> dict[str, Any] | None:
+    """Ricava dal testo del PDF i prezzi unitari della bolletta (luce o gas).
+
+    Restituisce costo variabile per unità (IVA inclusa), quota fissa mensile
+    (IVA inclusa) e prezzo medio tutto compreso.
+    """
+    m = re.search(r"QUOTA PER CONSUMI\s+([\d.,]+)\s*(kWh|Smc)\s+([\d.,]+)\s*€/(?:kWh|Smc)", text)
+    if not m:
+        return None
+    qty, unit, unit_price = _it_num(m.group(1)), m.group(2), _it_num(m.group(3))
+
+    # Imposte per unità consumata (accisa, addizionale regionale gas)
+    taxes = {}
+    for name in ("accisa", "addizionale regionale"):
+        t = re.search(name + r"[^\n]*?€/" + unit + r"\s+([\d.,]+)", text, re.IGNORECASE)
+        if t:
+            taxes[name] = _it_num(t.group(1))
+
+    # IVA: per il gas può essere 10% e 22%; per ogni unità in più vale la più alta
+    rates = [int(r) for r in re.findall(r"Iva\s+(\d+)%", text)]
+    vat = max(rates) / 100 if rates else 0.0
+
+    fixed = 0.0
+    f = re.search(r"QUOTA FISSA\s+(\d+)\s*mes[ei]\s+([\d.,]+)\s*€/mese", text)
+    if f:
+        fixed += _it_num(f.group(2))
+    p = re.search(r"quota potenza\s+([\d.,]+)\s*kW\s+(\d+)\s*mes[ei]\s+([\d.,]+)\s*€/kW/mese", text)
+    if p:
+        fixed += _it_num(p.group(1)) * _it_num(p.group(3))
+    months = int(f.group(1)) if f else None
+
+    total = re.search(r"TOTALE BOLLETTA\s+([\d.,]+)", text)
+    total_val = _it_num(total.group(1)) if total else None
+
+    variable_net = unit_price + sum(taxes.values())
+    return {
+        "unita": unit,
+        "quantita": qty,
+        "prezzo_consumi": round(unit_price, 6),
+        "imposte": {k: round(v, 6) for k, v in taxes.items()},
+        "iva": round(vat * 100),
+        "costo_variabile": round(variable_net * (1 + vat), 4),
+        "quota_fissa_mese": round(fixed * (1 + vat), 2) if f or p else None,
+        "mesi": months,
+        "totale_bolletta": total_val,
+        "prezzo_medio": round(total_val / qty, 4) if total_val and qty else None,
+    }
+
+
+def pdf_text(pdf: bytes) -> str:
+    """Estrae il testo dal PDF (da eseguire fuori dal loop di Home Assistant)."""
+    import io
+
+    from pypdf import PdfReader
+
+    reader = PdfReader(io.BytesIO(pdf))
+    return "\n".join(page.extract_text() or "" for page in reader.pages)
+
+
 # ---------------------------------------------------------------------------
 #  Client
 # ---------------------------------------------------------------------------

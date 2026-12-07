@@ -9,18 +9,51 @@ Integrazione **non ufficiale** che legge le bollette di luce e gas dall'area cli
 
 ## Sensori
 
+### Bollette
 | Sensore | Descrizione |
 |---|---|
-| Ultima bolletta | Importo dell'ultima bolletta (luce o gas) |
-| Ultima bolletta luce | Importo dell'ultima bolletta della luce |
-| Ultima bolletta gas | Importo dell'ultima bolletta del gas |
-| Importo da pagare | Somma delle bollette non pagate |
+| Ultima bolletta / luce / gas | Importo, con periodo, scadenza e stato negli attributi |
+| Importo da pagare | Somma delle bollette non pagate (con pagamenti scaduti e rateizzazioni) |
 | Bollette non pagate | Numero di bollette non pagate |
-| Prossima scadenza | Data della prossima bolletta da pagare (con importo negli attributi) |
-| Fatturato anno corrente | Totale delle bollette dell'anno |
+| Prossima scadenza | Data della prossima bolletta da pagare |
+| Fatturato anno corrente | Totale bollette dell'anno |
+| Spesa luce / gas anno corrente | Totale dell'anno separato per fornitura |
+| Costo medio mensile luce / gas | Media al mese degli ultimi 12 mesi |
 
-Gli attributi riportano numero, periodo, scadenza, stato e tipo di fornitura.
-I dati vengono aggiornati ogni 6 ore.
+### Luce – contatore 2G
+| Sensore | Descrizione |
+|---|---|
+| Consumo luce mese corrente | kWh del mese (giorno per giorno negli attributi), per il pannello Energia |
+| Consumo luce mese precedente | kWh del mese scorso |
+| Consumo luce ultimo giorno | kWh dell'ultimo giorno disponibile, ora per ora negli attributi |
+| Consumo luce settimana | kWh della settimana, giorno per giorno negli attributi |
+| Consumo luce medio giornaliero | Media giornaliera del mese |
+| Picco potenza ultimo giorno / mese | kW massimi e fascia oraria |
+
+### Luce – consumi fatturati e letture
+| Sensore | Descrizione |
+|---|---|
+| Consumo luce anno (fatturato) | kWh dell'anno, mese per mese negli attributi |
+| Consumo luce ultimo mese fatturato | kWh dell'ultimo mese, con F1/F2/F3 |
+| Consumo luce F1 / F2 / F3 anno | kWh per fascia oraria |
+| Lettura contatore luce | Somma F1+F2+F3 (le singole fasce sono disattivate di default) |
+
+### Gas
+| Sensore | Descrizione |
+|---|---|
+| Consumo gas anno | Smc dell'anno, mese per mese negli attributi |
+| Consumo gas ultimo mese | Smc dell'ultimo mese fatturato |
+| Lettura contatore gas | Ultima lettura, per il pannello Energia |
+| Consumo gas anno in kWh | Smc × potere calorifico / 3,6 |
+
+### Contratti
+| Sensore | Descrizione |
+|---|---|
+| Offerta luce / gas | Nome dell'offerta, dettagli del contratto negli attributi |
+| Scadenza offerta luce / gas | Fine delle condizioni economiche |
+| Potenza contrattuale / disponibile | kW del contatore luce |
+
+I dati vengono aggiornati ogni 6 ore. I consumi orari del contatore 2G arrivano con 1-2 giorni di ritardo.
 
 ## Installazione
 

@@ -203,6 +203,132 @@ def normalize_bill(raw: dict) -> dict:
     }
 
 
+_NUM_RE = re.compile(r"^-?\d{1,3}(?:[.\s]\d{3})*(?:,\d+)?$|^-?\d+(?:[.,]\d+)?$")
+_VALUE_KEYS = ("value", "consumption", "consumo", "quantity", "quantita", "total", "totale",
+               "smc", "kwh", "mc", "volume", "reading", "lettura", "f0", "amount")
+_MONTH_KEYS = ("month", "mese", "period", "periodo", "date", "data", "label")
+_DATE_KEYS = ("readingdate", "date", "data", "datalettura", "readdate", "day")
+
+
+def _to_number(v: Any, thousands_dot: bool = False) -> float | None:
+    if isinstance(v, bool):
+        return None
+    if isinstance(v, (int, float)):
+        return float(v)
+    if isinstance(v, str) and _NUM_RE.match(v.strip()):
+        s = v.strip().replace(" ", "")
+        if "," in s:
+            s = s.replace(".", "").replace(",", ".")
+        elif s.count(".") > 1 or (thousands_dot and re.match(r"^\d{1,3}\.\d{3}$", s)):
+            s = s.replace(".", "")  # letture: "3.566" = 3566
+        try:
+            return float(s)
+        except ValueError:
+            return None
+    return None
+
+
+def _value_of(d: dict, thousands_dot: bool = False) -> float | None:
+    low = {k.lower(): v for k, v in d.items()}
+    for key in _VALUE_KEYS:
+        for k, v in low.items():
+            if k == key or (key in k and "date" not in k and "month" not in k and "year" not in k):
+                n = _to_number(v, thousands_dot)
+                if n is not None:
+                    return n
+    return None
+
+
+def _month_of(d: dict) -> int | None:
+    low = {k.lower(): v for k, v in d.items()}
+    for key in _MONTH_KEYS:
+        if key in low:
+            v = low[key]
+            if isinstance(v, int) and 1 <= v <= 12:
+                return v
+            if isinstance(v, str):
+                dt = parse_date(v)
+                if dt:
+                    return dt.month
+                m = re.search(r"(?:^|\D)(\d{1,2})(?:\D|$)", v)
+                if m and 1 <= int(m.group(1)) <= 12:
+                    return int(m.group(1))
+    return None
+
+
+def _dict_lists(obj: Any):
+    if isinstance(obj, list):
+        if obj and all(isinstance(x, dict) for x in obj):
+            yield obj
+        for x in obj:
+            yield from _dict_lists(x)
+    elif isinstance(obj, dict):
+        for v in obj.values():
+            yield from _dict_lists(v)
+
+
+def parse_monthly(obj: Any) -> dict[int, float]:
+    """Consumi mensili -> {mese: valore}."""
+    for lst in _dict_lists(obj):
+        out: dict[int, float] = {}
+        for d in lst:
+            m, v = _month_of(d), _value_of(d)
+            if m is not None and v is not None:
+                out[m] = out.get(m, 0.0) + v
+        if out:
+            return out
+    return {}
+
+
+def parse_total(obj: Any) -> float | None:
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            kl = k.lower()
+            if ("total" in kl or "totale" in kl or "annual" in kl) and not isinstance(v, (dict, list)):
+                n = _to_number(v)
+                if n is not None:
+                    return n
+        for v in obj.values():
+            if isinstance(v, dict):
+                n = parse_total(v)
+                if n is not None:
+                    return n
+    return None
+
+
+def parse_readings(obj: Any) -> list[tuple[date, float]]:
+    """Letture contatore -> [(data, valore)] ordinate per data."""
+    for lst in _dict_lists(obj):
+        out = []
+        for d in lst:
+            low = {k.lower(): v for k, v in d.items()}
+            dt = None
+            for key in _DATE_KEYS:
+                for k, v in low.items():
+                    if key in k and isinstance(v, (str, int)) and not isinstance(v, bool):
+                        dt = parse_date(v)
+                        if dt:
+                            break
+                if dt:
+                    break
+            val = None
+            for key in ("reading", "lettura", "f0", "index", "indice", "value", "valore"):
+                for k, v in low.items():
+                    if key in k and "date" not in k and "data" not in k and "type" not in k:
+                        val = _to_number(v, thousands_dot=True)
+                        if val is not None:
+                            break
+                if val is not None:
+                    break
+            if val is None:
+                val = _value_of(d, thousands_dot=True)
+            if dt and val is not None:
+                out.append((dt, val))
+        if out:
+            return sorted(out)
+    return []
+
+
 # ---------------------------------------------------------------------------
 #  Client
 # ---------------------------------------------------------------------------
@@ -474,6 +600,79 @@ class DolomitiEnergiaApi:
             if new == 0 and page > 0:
                 break
         return bills
+
+    async def get_active_supplies(self) -> list[dict]:
+        cf = await self.get_fiscal_code()
+        data = await self._get(f"/secure/supply/{cf}/active")
+        for lst in _dict_lists(data):
+            keys = {k.lower() for x in lst[:2] for k in x}
+            if "contractid" in keys or "podpdr" in keys:
+                return lst
+        return []
+
+    @staticmethod
+    def _unwrap(resp: Any) -> Any:
+        """Le API rispondono {"message": ..., "data": {...}}: restituisce data."""
+        if isinstance(resp, dict) and "data" in resp:
+            return resp["data"]
+        return resp
+
+    @staticmethod
+    def supply_ids(supply: dict) -> tuple[str | None, str | None, str | None]:
+        account = _pick(supply, "contractualAccount")
+        contract = _pick(supply, "contractId", "id")
+        point = _pick(supply, "podPdr", "supplyPoint")
+        if isinstance(point, list):
+            point = point[0] if point else None
+        return account, contract, point
+
+    async def get_supply_details(self, supply: dict) -> dict:
+        cf = await self.get_fiscal_code()
+        account, contract, _ = self.supply_ids(supply)
+        return self._unwrap(await self._get(f"/secure/supply/{cf}/{account}/{contract}")) or {}
+
+    async def get_billed_consumption(self, supply: dict, year: int) -> dict:
+        cf = await self.get_fiscal_code()
+        account, contract, point = self.supply_ids(supply)
+        resp = await self._get(
+            f"/secure/supply/{cf}/{account}/{contract}/consumption",
+            {"supplyPoint": point, "year": year},
+        )
+        return self._unwrap(resp) or {}
+
+    async def get_meter_reads(self, supply: dict, year: int) -> list[dict]:
+        """Letture contatore: [{"date": date, "f0".."f3": float, "type": str}]."""
+        cf = await self.get_fiscal_code()
+        account, contract, point = self.supply_ids(supply)
+        resp = self._unwrap(
+            await self._get(
+                f"/secure/supply/{cf}/{account}/{contract}/meter-read",
+                {"supplyPoint": point, "year": year},
+            )
+        ) or {}
+        out = []
+        for item in resp.get("meterRead") or []:
+            raw_date = str(item.get("date", ""))
+            dt = parse_date(f"{raw_date}/{year}") if raw_date.count("/") == 1 else parse_date(raw_date)
+            if not dt:
+                continue
+            row: dict[str, Any] = {"date": dt, "type": item.get("readType")}
+            for band in ("f0", "f1", "f2", "f3"):
+                row[band] = _to_number(item.get(band), thousands_dot=True) or 0.0
+            out.append(row)
+        return sorted(out, key=lambda r: r["date"])
+
+    async def get_meter2g(self, contract: str, rng: str, date_from: date) -> dict:
+        cf = await self.get_fiscal_code()
+        resp = await self._get(
+            f"/secure/supply/{cf}/{contract}/meter2g/consumption",
+            {"range": rng, "dateFrom": date_from.isoformat()},
+        )
+        return self._unwrap(resp) or {}
+
+    async def get_payments(self) -> dict:
+        cf = await self.get_fiscal_code()
+        return self._unwrap(await self._get(f"/secure/payments/{cf}")) or {}
 
     async def get_favourite_consumption_raw(self) -> Any:
         cf = await self.get_fiscal_code()

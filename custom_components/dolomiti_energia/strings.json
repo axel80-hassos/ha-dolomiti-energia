@@ -50,11 +50,95 @@
       "fatturato_anno": {
         "name": "Fatturato anno corrente"
       },
+      "spesa_luce_anno": {
+        "name": "Spesa luce anno corrente"
+      },
+      "spesa_gas_anno": {
+        "name": "Spesa gas anno corrente"
+      },
+      "costo_medio_luce": {
+        "name": "Costo medio mensile luce"
+      },
+      "costo_medio_gas": {
+        "name": "Costo medio mensile gas"
+      },
       "consumo_luce_mese": {
         "name": "Consumo luce mese corrente"
       },
       "consumo_luce_mese_precedente": {
         "name": "Consumo luce mese precedente"
+      },
+      "luce_consumo_giorno": {
+        "name": "Consumo luce ultimo giorno"
+      },
+      "luce_consumo_settimana": {
+        "name": "Consumo luce settimana"
+      },
+      "luce_media_giornaliera": {
+        "name": "Consumo luce medio giornaliero"
+      },
+      "luce_picco_giorno": {
+        "name": "Picco potenza ultimo giorno"
+      },
+      "luce_picco_mese": {
+        "name": "Picco potenza mese"
+      },
+      "luce_consumo_anno": {
+        "name": "Consumo luce anno (fatturato)"
+      },
+      "luce_consumo_ultimo_mese": {
+        "name": "Consumo luce ultimo mese fatturato"
+      },
+      "luce_f1_anno": {
+        "name": "Consumo luce F1 anno"
+      },
+      "luce_f2_anno": {
+        "name": "Consumo luce F2 anno"
+      },
+      "luce_f3_anno": {
+        "name": "Consumo luce F3 anno"
+      },
+      "lettura_luce_totale": {
+        "name": "Lettura contatore luce"
+      },
+      "lettura_luce_f1": {
+        "name": "Lettura contatore luce F1"
+      },
+      "lettura_luce_f2": {
+        "name": "Lettura contatore luce F2"
+      },
+      "lettura_luce_f3": {
+        "name": "Lettura contatore luce F3"
+      },
+      "consumo_gas_anno": {
+        "name": "Consumo gas anno"
+      },
+      "consumo_gas_ultimo_mese": {
+        "name": "Consumo gas ultimo mese"
+      },
+      "lettura_contatore_gas": {
+        "name": "Lettura contatore gas"
+      },
+      "gas_kwh_anno": {
+        "name": "Consumo gas anno in kWh"
+      },
+      "luce_offerta": {
+        "name": "Offerta luce"
+      },
+      "gas_offerta": {
+        "name": "Offerta gas"
+      },
+      "luce_scadenza_offerta": {
+        "name": "Scadenza offerta luce"
+      },
+      "gas_scadenza_offerta": {
+        "name": "Scadenza offerta gas"
+      },
+      "luce_potenza_contrattuale": {
+        "name": "Potenza contrattuale"
+      },
+      "luce_potenza_disponibile": {
+        "name": "Potenza disponibile"
       }
     }
   }

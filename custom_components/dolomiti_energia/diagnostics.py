@@ -15,19 +15,20 @@ from .coordinator import DolomitiConfigEntry
 _SENSITIVE = re.compile(
     r"fiscal|codicefiscale|cf$|address|indirizzo|street|via|city|cap|zip|pod|pdr|"
     r"name|nome|cognome|surname|email|mail|phone|tel|iban|account|partner|customer|"
-    r"user|token|matricola|meter|contatore|cod|contract|asset|offer|number|url|file",
+    r"user|token|matricola|contatore|cod|contract|asset|number|url|file|point|iban|fiscal",
     re.IGNORECASE,
 )
 
 
 def _shape(obj: Any, key: str = "", depth: int = 0) -> Any:
-    if depth > 6:
+    if depth > 9:
         return "…"
     if isinstance(obj, dict):
         return {k: _shape(v, k, depth + 1) for k, v in obj.items()}
     if isinstance(obj, list):
-        return [_shape(x, key, depth + 1) for x in obj[:2]] + (
-            [f"... ({len(obj)} elementi)"] if len(obj) > 2 else []
+        keep = 30 if obj and not isinstance(obj[0], (dict, list)) else 3
+        return [_shape(x, key, depth + 1) for x in obj[:keep]] + (
+            [f"... ({len(obj)} elementi)"] if len(obj) > keep else []
         )
     if key and _SENSITIVE.search(key):
         return f"<{type(obj).__name__} oscurato>"
@@ -43,12 +44,31 @@ async def async_get_config_entry_diagnostics(
     hass: HomeAssistant, entry: DolomitiConfigEntry
 ) -> dict[str, Any]:
     data = entry.runtime_data.data
+
+    def supply(sd) -> Any:
+        if sd is None:
+            return None
+        return {
+            "dettaglio": _shape(sd.details),
+            "anno_fatturati": sd.billed_year,
+            "fatturati": _shape(sd.billed),
+            "letture": [
+                {k: (str(v) if k == "date" else v) for k, v in r.items()} for r in sd.readings[-3:]
+            ],
+        }
+
     return {
         "bollette_trovate": len(data.raw_bills),
-        "esempio_bollette_raw": _shape(data.raw_bills[:3]),
+        "esempio_bollette_raw": _shape(data.raw_bills[:2]),
         "bollette_normalizzate": [
             {k: (str(v) if v is not None else None) for k, v in b.items() if k != "number"}
             for b in data.bills[:6]
         ],
-        "consumi_raw": _shape(data.consumption_raw),
+        "pagamenti": _shape(data.payments),
+        "consumi_mese": _shape(data.consumption_raw),
+        "luce": supply(data.luce),
+        "gas": supply(data.gas),
+        "2g_giorno": {"data": str(data.m2g_day_date), "dati": _shape(data.m2g_day)},
+        "2g_settimana": _shape(data.m2g_week),
+        "2g_mese": _shape(data.m2g_month),
     }

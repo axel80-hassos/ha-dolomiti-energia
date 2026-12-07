@@ -50,11 +50,95 @@
       "fatturato_anno": {
         "name": "Billed this year"
       },
+      "spesa_luce_anno": {
+        "name": "Electricity spending this year"
+      },
+      "spesa_gas_anno": {
+        "name": "Gas spending this year"
+      },
+      "costo_medio_luce": {
+        "name": "Average monthly electricity cost"
+      },
+      "costo_medio_gas": {
+        "name": "Average monthly gas cost"
+      },
       "consumo_luce_mese": {
         "name": "Electricity this month"
       },
       "consumo_luce_mese_precedente": {
         "name": "Electricity last month"
+      },
+      "luce_consumo_giorno": {
+        "name": "Electricity last day"
+      },
+      "luce_consumo_settimana": {
+        "name": "Electricity this week"
+      },
+      "luce_media_giornaliera": {
+        "name": "Average daily electricity"
+      },
+      "luce_picco_giorno": {
+        "name": "Peak power last day"
+      },
+      "luce_picco_mese": {
+        "name": "Peak power this month"
+      },
+      "luce_consumo_anno": {
+        "name": "Electricity this year (billed)"
+      },
+      "luce_consumo_ultimo_mese": {
+        "name": "Electricity last billed month"
+      },
+      "luce_f1_anno": {
+        "name": "Electricity F1 this year"
+      },
+      "luce_f2_anno": {
+        "name": "Electricity F2 this year"
+      },
+      "luce_f3_anno": {
+        "name": "Electricity F3 this year"
+      },
+      "lettura_luce_totale": {
+        "name": "Electricity meter reading"
+      },
+      "lettura_luce_f1": {
+        "name": "Electricity meter reading F1"
+      },
+      "lettura_luce_f2": {
+        "name": "Electricity meter reading F2"
+      },
+      "lettura_luce_f3": {
+        "name": "Electricity meter reading F3"
+      },
+      "consumo_gas_anno": {
+        "name": "Gas this year"
+      },
+      "consumo_gas_ultimo_mese": {
+        "name": "Gas last month"
+      },
+      "lettura_contatore_gas": {
+        "name": "Gas meter reading"
+      },
+      "gas_kwh_anno": {
+        "name": "Gas this year in kWh"
+      },
+      "luce_offerta": {
+        "name": "Electricity offer"
+      },
+      "gas_offerta": {
+        "name": "Gas offer"
+      },
+      "luce_scadenza_offerta": {
+        "name": "Electricity offer end"
+      },
+      "gas_scadenza_offerta": {
+        "name": "Gas offer end"
+      },
+      "luce_potenza_contrattuale": {
+        "name": "Contracted power"
+      },
+      "luce_potenza_disponibile": {
+        "name": "Available power"
       }
     }
   }

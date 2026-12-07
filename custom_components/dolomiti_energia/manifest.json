@@ -5,6 +5,10 @@
     "@axel80-hassos"
   ],
   "config_flow": true,
+  "dependencies": [
+    "http",
+    "frontend"
+  ],
   "documentation": "https://github.com/axel80-hassos/ha-dolomiti-energia",
   "integration_type": "service",
   "iot_class": "cloud_polling",
@@ -13,5 +17,5 @@
     "custom_components.dolomiti_energia"
   ],
   "requirements": [],
-  "version": "0.4.0"
+  "version": "0.5.0"
 }

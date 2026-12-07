@@ -139,6 +139,9 @@
       },
       "luce_potenza_disponibile": {
         "name": "Potenza disponibile"
+      },
+      "storico_bollette": {
+        "name": "Storico bollette"
       }
     }
   }

@@ -198,6 +198,35 @@ def _payments_attrs(d: DolomitiData) -> dict[str, Any]:
     }
 
 
+_STATI = {"PAYED": "Pagata", "PAID": "Pagata", "NOT_PAYED": "Da pagare", "EXPIRED": "Scaduta"}
+
+
+def _history_attrs(d: DolomitiData) -> dict[str, Any]:
+    """Elenco completo delle bollette per la card dello storico."""
+    bollette, anni = [], {}
+    for b in d.bills:
+        ref = b["issue_date"] or b["due_date"]
+        anno = ref.year if ref else None
+        stato = _STATI.get(str(b["status"]).upper(), "Pagata" if b["paid"] else "Da pagare")
+        bollette.append({
+            "numero": b["number"],
+            "fornitura": b["commodity"],
+            "periodo": b["period"],
+            "anno": anno,
+            "emissione": _iso(b["issue_date"]),
+            "scadenza": _iso(b["due_date"]),
+            "importo": b["amount"],
+            "stato": stato,
+            "pagata": b["paid"],
+        })
+        if anno:
+            t = anni.setdefault(str(anno), {"luce": 0.0, "gas": 0.0, "totale": 0.0, "numero": 0})
+            t[b["commodity"] or "altro"] = round(t.get(b["commodity"] or "altro", 0) + (b["amount"] or 0), 2)
+            t["totale"] = round(t["totale"] + (b["amount"] or 0), 2)
+            t["numero"] += 1
+    return {"bollette": bollette, "anni": anni}
+
+
 # ---------------------------------------------------------------------------
 #  Descrizioni dei sensori
 # ---------------------------------------------------------------------------
@@ -270,6 +299,12 @@ SENSORS: tuple[DolomitiSensorDescription, ...] = (
            lambda d: {"calcolo": "media al mese, ultimi 12 mesi"}),
     _money("costo_medio_gas", "mdi:chart-line", lambda d: d.monthly_cost("gas"),
            lambda d: {"calcolo": "media al mese, ultimi 12 mesi"}),
+
+    DolomitiSensorDescription(
+        key="storico_bollette", translation_key="storico_bollette",
+        icon="mdi:file-document-multiple-outline",
+        value_fn=lambda d: len(d.bills), attrs_fn=_history_attrs,
+    ),
 
     # ---------------------- Luce: contatore 2G ----------------------
     _energy("consumo_luce_mese", "mdi:flash-outline",
@@ -390,6 +425,8 @@ async def async_setup_entry(
 
 class DolomitiSensor(CoordinatorEntity[DolomitiCoordinator], SensorEntity):
     _attr_has_entity_name = True
+    # Elenchi lunghi: utili alle card, inutili nello storico del database
+    _unrecorded_attributes = frozenset({"bollette", "anni", "orari", "giorni", "mesi", "storico"})
     entity_description: DolomitiSensorDescription
 
     def __init__(

@@ -53,6 +53,26 @@ Integrazione **non ufficiale** che legge le bollette di luce e gas dall'area cli
 | Scadenza offerta luce / gas | Fine delle condizioni economiche |
 | Potenza contrattuale / disponibile | kW del contatore luce |
 
+### Storico bollette
+| Sensore | Descrizione |
+|---|---|
+| Storico bollette | Numero di bollette; l'elenco completo e i totali per anno sono negli attributi |
+
+## Card "Storico bollette" con PDF
+
+L'integrazione registra in automatico la card `custom:dolomiti-bills-card`
+(non serve aggiungere risorse alla plancia):
+
+```yaml
+type: custom:dolomiti-bills-card
+title: Storico bollette luce   # facoltativo
+fornitura: luce                # luce | gas | tutte
+```
+
+Mostra le bollette raggruppate per anno, con i pulsanti **Apri PDF** e **Scarica PDF**.
+I PDF vengono scaricati dall'area clienti solo quando servono, passando da
+Home Assistant con il tuo login, e conservati in `/config/dolomiti_energia/bollette/`.
+
 I dati vengono aggiornati ogni 6 ore. I consumi orari del contatore 2G arrivano con 1-2 giorni di ritardo.
 
 ## Installazione

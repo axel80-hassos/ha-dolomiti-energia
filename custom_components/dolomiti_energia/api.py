@@ -329,6 +329,35 @@ def parse_readings(obj: Any) -> list[tuple[date, float]]:
     return []
 
 
+def _extract_pdf(body: bytes) -> bytes:
+    """Il PDF può arrivare grezzo, in base64 o dentro un JSON: gestisce tutti i casi."""
+    if body[:5] == b"%PDF-":
+        return body
+    candidates: list[str] = []
+    try:
+        data = json.loads(body)
+        found = _find_first(
+            data,
+            lambda k, v: isinstance(v, str) and len(v) > 100
+            and k.lower() in ("file", "base64", "content", "document", "data", "pdf"),
+        )
+        if found:
+            candidates.append(found)
+    except ValueError:
+        candidates.append(body.decode("ascii", "ignore"))
+    for text in candidates:
+        text = text.strip().strip('"')
+        if text.startswith("data:"):
+            text = text.split(",", 1)[-1]
+        try:
+            raw = base64.b64decode(text + "=" * (-len(text) % 4))
+        except ValueError:
+            continue
+        if raw[:5] == b"%PDF-":
+            return raw
+    raise DolomitiApiError("Il portale non ha restituito un PDF")
+
+
 # ---------------------------------------------------------------------------
 #  Client
 # ---------------------------------------------------------------------------
@@ -673,6 +702,37 @@ class DolomitiEnergiaApi:
     async def get_payments(self) -> dict:
         cf = await self.get_fiscal_code()
         return self._unwrap(await self._get(f"/secure/payments/{cf}")) or {}
+
+    async def get_bill_pdf(self, bill_url: str, _retry: bool = True) -> bytes:
+        """Scarica il PDF di una bolletta dal suo billUrl (stesso metodo del sito)."""
+        parsed = urlparse(urljoin(ORIGIN + "/", bill_url or ""))
+        uuid = [p for p in parsed.path.split("/") if p][-1:] or [None]
+        token = parse_qs(parsed.query).get("t", [None])[0]
+        if not uuid[0]:
+            raise DolomitiApiError("Link della bolletta non valido")
+        await self._ensure_token()
+        try:
+            async with self._session.get(
+                f"{API_BASE}/secure/garda/docs/{uuid[0]}",
+                params={"t": token} if token else None,
+                headers={
+                    "Authorization": f"Bearer {self._access_token}",
+                    "Accept": "application/pdf, application/json, */*",
+                    "Origin": ORIGIN,
+                    "Referer": ORIGIN + "/",
+                    "User-Agent": USER_AGENT,
+                },
+            ) as resp:
+                if resp.status == 401 and _retry:
+                    self._access_token = None
+                    self._refresh_token = None
+                    return await self.get_bill_pdf(bill_url, _retry=False)
+                if resp.status >= 400:
+                    raise DolomitiApiError(f"PDF bolletta: HTTP {resp.status}")
+                body = await resp.read()
+        except aiohttp.ClientError as err:
+            raise DolomitiApiError(f"Errore di rete: {err}") from err
+        return _extract_pdf(body)
 
     async def get_favourite_consumption_raw(self) -> Any:
         cf = await self.get_fiscal_code()

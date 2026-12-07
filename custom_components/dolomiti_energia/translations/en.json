@@ -1,0 +1,61 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Dolomiti Energia",
+        "description": "MyDolomiti customer area credentials (email and password, not Google sign-in).",
+        "data": {
+          "email": "Email",
+          "password": "Password"
+        }
+      },
+      "reauth_confirm": {
+        "title": "New password",
+        "description": "Login to MyDolomiti stopped working: enter the current password.",
+        "data": {
+          "password": "Password"
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "Invalid email or password",
+      "cannot_connect": "Cannot connect to the customer area (check the logs)",
+      "unknown": "Unexpected error"
+    },
+    "abort": {
+      "already_configured": "Account already configured",
+      "reauth_successful": "Password updated"
+    }
+  },
+  "entity": {
+    "sensor": {
+      "ultima_bolletta": {
+        "name": "Last bill"
+      },
+      "ultima_bolletta_luce": {
+        "name": "Last electricity bill"
+      },
+      "ultima_bolletta_gas": {
+        "name": "Last gas bill"
+      },
+      "da_pagare": {
+        "name": "Amount due"
+      },
+      "bollette_non_pagate": {
+        "name": "Unpaid bills"
+      },
+      "prossima_scadenza": {
+        "name": "Next due date"
+      },
+      "fatturato_anno": {
+        "name": "Billed this year"
+      },
+      "consumo_luce_mese": {
+        "name": "Electricity this month"
+      },
+      "consumo_luce_mese_precedente": {
+        "name": "Electricity last month"
+      }
+    }
+  }
+}

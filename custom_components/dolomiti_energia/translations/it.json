@@ -1,0 +1,61 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Dolomiti Energia",
+        "description": "Credenziali dell'area clienti MyDolomiti (email e password, non l'accesso con Google).",
+        "data": {
+          "email": "Email",
+          "password": "Password"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Nuova password",
+        "description": "Il login a MyDolomiti non funziona più: inserisci la password attuale.",
+        "data": {
+          "password": "Password"
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "Email o password errate",
+      "cannot_connect": "Impossibile collegarsi all'area clienti (controlla i log)",
+      "unknown": "Errore inatteso"
+    },
+    "abort": {
+      "already_configured": "Questo account è già configurato",
+      "reauth_successful": "Password aggiornata"
+    }
+  },
+  "entity": {
+    "sensor": {
+      "ultima_bolletta": {
+        "name": "Ultima bolletta"
+      },
+      "ultima_bolletta_luce": {
+        "name": "Ultima bolletta luce"
+      },
+      "ultima_bolletta_gas": {
+        "name": "Ultima bolletta gas"
+      },
+      "da_pagare": {
+        "name": "Importo da pagare"
+      },
+      "bollette_non_pagate": {
+        "name": "Bollette non pagate"
+      },
+      "prossima_scadenza": {
+        "name": "Prossima scadenza"
+      },
+      "fatturato_anno": {
+        "name": "Fatturato anno corrente"
+      },
+      "consumo_luce_mese": {
+        "name": "Consumo luce mese corrente"
+      },
+      "consumo_luce_mese_precedente": {
+        "name": "Consumo luce mese precedente"
+      }
+    }
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "domain": "dolomiti_energia",
+  "name": "Dolomiti Energia",
+  "codeowners": [
+    "@axel80-hassos"
+  ],
+  "config_flow": true,
+  "documentation": "https://github.com/axel80-hassos/ha-dolomiti-energia",
+  "integration_type": "service",
+  "iot_class": "cloud_polling",
+  "issue_tracker": "https://github.com/axel80-hassos/ha-dolomiti-energia/issues",
+  "loggers": [
+    "custom_components.dolomiti_energia"
+  ],
+  "requirements": [],
+  "version": "0.2.0"
+}

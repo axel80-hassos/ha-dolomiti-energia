@@ -144,6 +144,22 @@ class DolomitiBillsCard extends HTMLElement {
     const label = btn.textContent;
     btn.textContent = "Attendere…";
     btn.disabled = true;
+    // App Android di Home Assistant: non sa passare un blob: ad altre app,
+    // quindi le diamo un link firmato temporaneo e ci pensa il suo gestore download
+    if (window.externalApp) {
+      try {
+        const base = `/api/dolomiti_energia/bill/${encodeURIComponent(numero)}?download=1`;
+        const res = await this._hass.callWS({ type: "auth/sign_path", path: base, expires: 120 });
+        window.location.href = this._hass.hassUrl(res.path);
+      } catch (err) {
+        this._notify(err);
+      } finally {
+        btn.textContent = label;
+        btn.disabled = false;
+        this._busy.delete(numero + download);
+      }
+      return;
+    }
     // La finestra va aperta subito, altrimenti il browser la blocca come popup
     const win = download ? null : window.open("", "_blank");
     try {
@@ -170,18 +186,22 @@ class DolomitiBillsCard extends HTMLElement {
       setTimeout(() => URL.revokeObjectURL(url), 120000);
     } catch (err) {
       if (win) win.close();
-      this.dispatchEvent(
-        new CustomEvent("hass-notification", {
-          detail: { message: `PDF non disponibile: ${err.message || err}` },
-          bubbles: true,
-          composed: true,
-        })
-      );
+      this._notify(err);
     } finally {
       btn.textContent = label;
       btn.disabled = false;
       this._busy.delete(numero + download);
     }
+  }
+
+  _notify(err) {
+    this.dispatchEvent(
+      new CustomEvent("hass-notification", {
+        detail: { message: `PDF non disponibile: ${err.message || err}` },
+        bubbles: true,
+        composed: true,
+      })
+    );
   }
 }
 

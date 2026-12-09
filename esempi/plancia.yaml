@@ -1,0 +1,306 @@
+# Plancia di esempio "Dolomiti Energia" (schede Luce e Gas)
+#
+# Richiede la card "apexcharts-card" (Marketplace/HACS -> cerca "apexcharts-card").
+# La card dello storico bollette (custom:dolomiti-bills-card) e' gia' inclusa nell'integrazione.
+#
+# Come usarla:
+#  1. Impostazioni -> Plance -> Aggiungi plancia -> "Nuova plancia da zero"
+#  2. Apri la plancia -> matita -> tre puntini -> "Editor di configurazione grezza"
+#  3. Cancella tutto e incolla questo file, poi Salva
+#
+# I nomi dei sensori sono quelli che HA crea in italiano. Se il tuo HA e' in inglese
+# controlla i nomi in Impostazioni -> Dispositivi e servizi -> Dolomiti Energia -> entita'.
+
+title: Dolomiti Energia
+views:
+- title: Luce
+  path: luce
+  icon: mdi:flash
+  type: sections
+  max_columns: 3
+  sections:
+  - type: grid
+    cards:
+    - type: heading
+      heading: Consumi recenti
+      icon: mdi:meter-electric
+    - type: tile
+      entity: sensor.dolomiti_energia_consumo_luce_ultimo_giorno
+      name: Ultimo giorno
+      icon: mdi:calendar-today
+      state_content:
+      - state
+      - data
+    - type: tile
+      entity: sensor.dolomiti_energia_picco_potenza_ultimo_giorno
+      name: Picco
+      icon: mdi:flash-alert
+    - type: tile
+      entity: sensor.dolomiti_energia_consumo_luce_settimana
+      name: Settimana
+      icon: mdi:calendar-week
+    - type: tile
+      entity: sensor.dolomiti_energia_consumo_luce_medio_giornaliero
+      name: Media al giorno
+      icon: mdi:chart-bell-curve
+    - type: tile
+      entity: sensor.dolomiti_energia_consumo_luce_mese_corrente
+      name: Questo mese
+      icon: mdi:flash-outline
+    - type: tile
+      entity: sensor.dolomiti_energia_consumo_luce_mese_precedente
+      name: Mese scorso
+      icon: mdi:history
+    - type: heading
+      heading: Contratto luce
+      icon: mdi:file-sign
+    - type: tile
+      entity: sensor.dolomiti_energia_offerta_luce
+      name: Offerta
+      icon: mdi:file-sign
+      grid_options:
+        columns: full
+    - type: tile
+      entity: sensor.dolomiti_energia_scadenza_offerta_luce
+      name: Fine offerta
+      icon: mdi:calendar-end
+    - type: tile
+      entity: sensor.dolomiti_energia_ultima_bolletta_luce
+      name: Ultima bolletta
+      icon: mdi:file-document-outline
+    - type: tile
+      entity: sensor.dolomiti_energia_potenza_contrattuale
+      name: Potenza contrattuale
+      icon: mdi:gauge
+    - type: tile
+      entity: sensor.dolomiti_energia_potenza_disponibile
+      name: Potenza disponibile
+      icon: mdi:gauge-full
+    - type: heading
+      heading: Spesa luce
+      icon: mdi:cash-multiple
+    - type: entities
+      entities:
+      - entity: sensor.dolomiti_energia_spesa_luce_anno_corrente
+        name: Spesa luce anno in corso
+      - entity: sensor.dolomiti_energia_costo_medio_mensile_luce
+        name: Media al mese
+      - entity: sensor.dolomiti_energia_ultima_bolletta_luce
+        name: Ultima bolletta
+      - entity: sensor.dolomiti_energia_storico_bollette
+        name: Bollette presenti (luce + gas)
+  - type: grid
+    cards:
+    - type: heading
+      heading: Grafici
+      icon: mdi:chart-bar
+    - type: custom:apexcharts-card
+      header:
+        show: true
+        title: Ultimo giorno disponibile, ora per ora (kWh)
+      graph_span: 24h
+      span:
+        start: day
+      apex_config:
+        xaxis:
+          labels:
+            format: HH
+      series:
+      - entity: sensor.dolomiti_energia_consumo_luce_ultimo_giorno
+        name: kWh
+        type: column
+        color: '#ffb300'
+        data_generator: |
+          const oggi = new Date();
+          return Object.entries(entity.attributes.orari || {}).map(([h, v]) => {
+            const d = new Date(oggi); d.setHours(+h, 30, 0, 0);
+            return [d.getTime(), v];
+          });
+    - type: custom:apexcharts-card
+      header:
+        show: true
+        title: Questo mese, giorno per giorno (kWh)
+      graph_span: 1month
+      span:
+        start: month
+      apex_config:
+        xaxis:
+          labels:
+            format: dd
+      series:
+      - entity: sensor.dolomiti_energia_consumo_luce_mese_corrente
+        name: kWh
+        type: column
+        color: '#ffb300'
+        data_generator: |
+          const n = new Date();
+          const giorni = entity.attributes.giorni || {};
+          const ultimo = new Date(n.getFullYear(), n.getMonth() + 1, 0).getDate();
+          const out = [];
+          for (let g = 1; g <= ultimo; g++) {
+            const k = String(g).padStart(2, "0");
+            out.push([new Date(n.getFullYear(), n.getMonth(), g, 12).getTime(), giorni[k] ?? null]);
+          }
+          return out;
+  - type: grid
+    cards:
+    - type: heading
+      heading: Anno (fatturato)
+      icon: mdi:lightning-bolt
+    - type: tile
+      entity: sensor.dolomiti_energia_consumo_luce_anno_fatturato
+      name: Totale anno
+      icon: mdi:lightning-bolt
+    - type: tile
+      entity: sensor.dolomiti_energia_consumo_luce_ultimo_mese_fatturato
+      name: Ultimo mese
+      icon: mdi:lightning-bolt-outline
+    - type: tile
+      entity: sensor.dolomiti_energia_consumo_luce_f1_anno
+      name: F1 giorno feriale
+      icon: mdi:numeric-1-box
+    - type: tile
+      entity: sensor.dolomiti_energia_consumo_luce_f2_anno
+      name: F2 sera e sabato
+      icon: mdi:numeric-2-box
+    - type: tile
+      entity: sensor.dolomiti_energia_consumo_luce_f3_anno
+      name: F3 notte e festivi
+      icon: mdi:numeric-3-box
+    - type: tile
+      entity: sensor.dolomiti_energia_lettura_contatore_luce
+      name: Lettura contatore
+      icon: mdi:meter-electric
+    - type: custom:apexcharts-card
+      header:
+        show: true
+        title: Mese per mese per fascia (kWh)
+      graph_span: 1y
+      span:
+        start: year
+      apex_config:
+        chart:
+          stacked: true
+        xaxis:
+          labels:
+            format: MMM
+      all_series_config:
+        type: column
+        data_generator: |
+          const nomi = ["","Gen","Feb","Mar","Apr","Mag","Giu","Lug","Ago","Set","Ott","Nov","Dic"];
+          const anno = new Date().getFullYear();
+          return Object.entries(entity.attributes.mesi || {}).map(([m, v]) =>
+            [new Date(anno, nomi.indexOf(m) - 1, 15).getTime(), v]);
+      series:
+      - entity: sensor.dolomiti_energia_consumo_luce_f1_anno
+        name: F1
+        color: '#e53935'
+      - entity: sensor.dolomiti_energia_consumo_luce_f2_anno
+        name: F2
+        color: '#fb8c00'
+      - entity: sensor.dolomiti_energia_consumo_luce_f3_anno
+        name: F3
+        color: '#43a047'
+    - type: heading
+      heading: Storico fatture
+      icon: mdi:file-document-multiple-outline
+    - type: custom:dolomiti-bills-card
+      title: Storico bollette luce
+      fornitura: luce
+- title: Gas
+  path: gas
+  icon: mdi:fire
+  type: sections
+  max_columns: 3
+  sections:
+  - type: grid
+    cards:
+    - type: heading
+      heading: Consumi
+      icon: mdi:fire
+    - type: tile
+      entity: sensor.dolomiti_energia_consumo_gas_anno
+      name: Totale anno
+      icon: mdi:fire
+    - type: tile
+      entity: sensor.dolomiti_energia_consumo_gas_ultimo_mese
+      name: Ultimo mese
+      icon: mdi:fire-circle
+      state_content:
+      - state
+      - mese
+    - type: tile
+      entity: sensor.dolomiti_energia_consumo_gas_anno_in_kwh
+      name: Anno in kWh
+      icon: mdi:fire-alert
+    - type: tile
+      entity: sensor.dolomiti_energia_lettura_contatore_gas
+      name: Lettura contatore
+      icon: mdi:meter-gas
+      state_content:
+      - state
+      - data_lettura
+    - type: heading
+      heading: Contratto gas
+      icon: mdi:file-sign
+    - type: tile
+      entity: sensor.dolomiti_energia_offerta_gas
+      name: Offerta
+      icon: mdi:file-sign
+      grid_options:
+        columns: full
+    - type: tile
+      entity: sensor.dolomiti_energia_scadenza_offerta_gas
+      name: Fine offerta
+      icon: mdi:calendar-end
+    - type: tile
+      entity: sensor.dolomiti_energia_ultima_bolletta_gas
+      name: Ultima bolletta
+      icon: mdi:file-document-outline
+    - type: heading
+      heading: Spesa gas
+      icon: mdi:cash-multiple
+    - type: entities
+      entities:
+      - entity: sensor.dolomiti_energia_spesa_gas_anno_corrente
+        name: Spesa gas anno in corso
+      - entity: sensor.dolomiti_energia_costo_medio_mensile_gas
+        name: Media al mese
+      - entity: sensor.dolomiti_energia_ultima_bolletta_gas
+        name: Ultima bolletta
+      - entity: sensor.dolomiti_energia_storico_bollette
+        name: Bollette presenti (luce + gas)
+  - type: grid
+    cards:
+    - type: heading
+      heading: Grafico
+      icon: mdi:chart-bar
+    - type: custom:apexcharts-card
+      header:
+        show: true
+        title: Mese per mese (Smc)
+      graph_span: 1y
+      span:
+        start: year
+      apex_config:
+        xaxis:
+          labels:
+            format: MMM
+      series:
+      - entity: sensor.dolomiti_energia_consumo_gas_anno
+        name: Smc
+        type: column
+        color: '#ff7043'
+        data_generator: |
+          const nomi = ["","Gen","Feb","Mar","Apr","Mag","Giu","Lug","Ago","Set","Ott","Nov","Dic"];
+          const anno = new Date().getFullYear();
+          return Object.entries(entity.attributes.mesi || {}).map(([m, v]) =>
+            [new Date(anno, nomi.indexOf(m) - 1, 15).getTime(), v]);
+  - type: grid
+    cards:
+    - type: heading
+      heading: Storico fatture
+      icon: mdi:file-document-multiple-outline
+    - type: custom:dolomiti-bills-card
+      title: Storico bollette gas
+      fornitura: gas

@@ -7,6 +7,8 @@ Integrazione **non ufficiale** che legge le bollette di luce e gas dall'area cli
 > Il portale può cambiare in qualsiasi momento e rompere l'integrazione.
 > Usala solo con il tuo account.
 
+![Scheda Luce](https://raw.githubusercontent.com/axel80-hassos/ha-dolomiti-energia/main/docs/luce.png)
+
 ## Sensori
 
 ### Bollette
@@ -82,6 +84,32 @@ I PDF vengono scaricati dall'area clienti solo quando servono, passando da
 Home Assistant con il tuo login, e conservati in `/config/dolomiti_energia/bollette/`.
 
 I dati vengono aggiornati ogni 6 ore. I consumi orari del contatore 2G arrivano con 1-2 giorni di ritardo.
+
+## Plancia di esempio
+
+Nella cartella [`esempi`](esempi/plancia.yaml) trovi una plancia completa con le schede **Luce** e **Gas**,
+pronta da copiare.
+
+**Ti serve:** la card [ApexCharts](https://github.com/RomRider/apexcharts-card) per i grafici.
+Installala dal Marketplace/HACS (cerca `apexcharts-card`) e poi ricarica la pagina con Ctrl+F5.
+La card dello storico bollette è già inclusa nell'integrazione.
+
+**Come si usa:**
+1. Impostazioni → Plance → **Aggiungi plancia** → *Nuova plancia da zero*
+2. Apri la nuova plancia → matita ✏️ → ⋮ → **Editor di configurazione grezza**
+3. Cancella tutto, incolla il contenuto di [`esempi/plancia.yaml`](esempi/plancia.yaml) e salva
+
+I nomi dei sensori sono quelli creati da Home Assistant in italiano. Se un riquadro resta vuoto,
+controlla il nome giusto in Impostazioni → Dispositivi e servizi → Dolomiti Energia → entità.
+
+| Luce | Gas |
+|---|---|
+| ![Luce](https://raw.githubusercontent.com/axel80-hassos/ha-dolomiti-energia/main/docs/luce.png) | ![Gas](https://raw.githubusercontent.com/axel80-hassos/ha-dolomiti-energia/main/docs/gas.png) |
+
+Con il sensore **Costo luce al kWh** puoi anche ricevere una notifica quando cambia il prezzo,
+ad esempio per calcolare il costo delle ricariche dell'auto elettrica:
+
+![Notifica](https://raw.githubusercontent.com/axel80-hassos/ha-dolomiti-energia/main/docs/notifica.png)
 
 ## Installazione
 

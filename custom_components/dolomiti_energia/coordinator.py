@@ -187,9 +187,7 @@ class DolomitiCoordinator(DataUpdateCoordinator[DolomitiData]):
 
     async def _update_prices(self, data: DolomitiData) -> None:
         """Legge i prezzi unitari dal PDF dell'ultima bolletta di luce e gas."""
-        from pathlib import Path
-
-        from .pdf_view import cache_dir
+        from .bill_files import async_get_pdf
 
         for kind in ("luce", "gas"):
             bill = data.last_bill(kind)
@@ -203,20 +201,7 @@ class DolomitiCoordinator(DataUpdateCoordinator[DolomitiData]):
             raw = next((r for r in data.raw_bills if str(r.get("billNumber")) == number), None)
             if not raw or not raw.get("billUrl"):
                 continue
-            year = str(raw.get("issueDate") or "")[-4:] or "altro"
-            path: Path = cache_dir(self.hass) / year / f"{number}.pdf"
-
-            def _read() -> bytes | None:
-                return path.read_bytes() if path.is_file() else None
-
-            def _write(pdf: bytes) -> None:
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_bytes(pdf)
-
-            pdf = await self.hass.async_add_executor_job(_read)
-            if pdf is None:
-                pdf = await self.api.get_bill_pdf(raw["billUrl"])
-                await self.hass.async_add_executor_job(_write, pdf)
+            pdf = await async_get_pdf(self.hass, self, raw)
             text = await self.hass.async_add_executor_job(pdf_text, pdf)
             prices = parse_bill_prices(text)
             if not prices:

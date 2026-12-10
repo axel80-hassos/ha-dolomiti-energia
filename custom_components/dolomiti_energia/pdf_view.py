@@ -1,15 +1,15 @@
 """Vista HTTP autenticata che restituisce i PDF delle bollette.
 
 URL: /api/dolomiti_energia/bill/<numero>[?download=1]
-Serve solo a utenti già autenticati su Home Assistant (requires_auth = True).
-I PDF scaricati vengono tenuti in cache in /config/dolomiti_energia/bollette/.
+Serve solo a utenti già autenticati su Home Assistant (requires_auth = True),
+anche tramite link firmato (authSig) per il download dall'app Android.
+I PDF vengono archiviati in Media: dolomiti/fatture/<conto>/<anno>/AAAA-MM-GG-bolletta-...pdf
 """
 
 from __future__ import annotations
 
 import logging
 import re
-from pathlib import Path
 
 from aiohttp import web
 
@@ -19,14 +19,11 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.http import KEY_HASS
 
 from .api import DolomitiApiError, DolomitiAuthError
+from .bill_files import async_get_pdf, download_name
 from .const import DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
 _SAFE = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
-
-
-def cache_dir(hass: HomeAssistant) -> Path:
-    return Path(hass.config.path(DOMAIN, "bollette"))
 
 
 class DolomitiBillPdfView(HomeAssistantView):
@@ -54,34 +51,19 @@ class DolomitiBillPdfView(HomeAssistantView):
         if not bill:
             return web.Response(status=404, text="Bolletta non trovata")
 
-        year = (str(bill.get("issueDate") or "")[-4:]) or "altro"
-        path = cache_dir(hass) / year / f"{number}.pdf"
+        try:
+            pdf = await async_get_pdf(hass, coordinator, bill)
+        except (DolomitiApiError, DolomitiAuthError) as err:
+            _LOGGER.warning("PDF bolletta %s non disponibile: %s", number, err)
+            return web.Response(status=502, text=f"PDF non disponibile: {err}")
 
-        def _read() -> bytes | None:
-            return path.read_bytes() if path.is_file() else None
-
-        def _write(data: bytes) -> None:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(data)
-
-        pdf = await hass.async_add_executor_job(_read)
-        if pdf is None:
-            try:
-                pdf = await coordinator.api.get_bill_pdf(bill.get("billUrl"))
-            except (DolomitiApiError, DolomitiAuthError) as err:
-                _LOGGER.warning("PDF bolletta %s non disponibile: %s", number, err)
-                return web.Response(status=502, text=f"PDF non disponibile: {err}")
-            await hass.async_add_executor_job(_write, pdf)
-
-        kind = "GAS" if str(bill.get("supplyType", "")).upper() == "GAS" else "Luce"
-        filename = f"Dolomiti_{kind}_{bill.get('shortBilledPeriod') or number}".replace(" ", "_")
-        filename = re.sub(r"[^A-Za-z0-9_.-]", "", filename) + ".pdf"
         disposition = "attachment" if request.query.get("download") == "1" else "inline"
         return web.Response(
             body=pdf,
             content_type="application/pdf",
             headers={
-                "Content-Disposition": f'{disposition}; filename="{filename}"',
-                "Cache-Control": "private, max-age=3600",
+                "Content-Disposition": f'{disposition}; filename="{download_name(bill)}"',
+                "Cache-Control": "no-store, private",
+                "X-Content-Type-Options": "nosniff",
             },
         )

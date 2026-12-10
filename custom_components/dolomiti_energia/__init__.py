@@ -21,6 +21,7 @@ PLATFORMS = [Platform.SENSOR]
 
 CARD_URL = "/dolomiti_energia/dolomiti-bills-card.js"
 CARD_FILE = Path(__file__).parent / "www" / "dolomiti-bills-card.js"
+PDFJS_URL = "/dolomiti_energia/pdfjs"
 
 
 async def _async_register_frontend(hass: HomeAssistant) -> None:
@@ -30,7 +31,11 @@ async def _async_register_frontend(hass: HomeAssistant) -> None:
         return
     hass.http.register_view(DolomitiBillPdfView())
     await hass.http.async_register_static_paths(
-        [StaticPathConfig(CARD_URL, str(CARD_FILE), cache_headers=False)]
+        [
+            StaticPathConfig(CARD_URL, str(CARD_FILE), cache_headers=False),
+            # pdf.js incluso nell'integrazione (Apache-2.0): nessun CDN, funziona offline
+            StaticPathConfig(PDFJS_URL, str(Path(__file__).parent / "www" / "pdfjs"), True),
+        ]
     )
     # Il parametro ?v= costringe il browser a ricaricare la card dopo ogni aggiornamento
     version = (await hass.async_add_executor_job(CARD_FILE.stat)).st_mtime_ns

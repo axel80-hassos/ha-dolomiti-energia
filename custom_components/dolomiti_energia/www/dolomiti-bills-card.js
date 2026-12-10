@@ -105,7 +105,7 @@ class DolomitiBillsCard extends HTMLElement {
       })
     );
     this.shadowRoot.querySelectorAll("button[data-num]").forEach((btn) =>
-      btn.addEventListener("click", () => this._pdf(btn.dataset.num, btn.dataset.dl === "1", btn))
+      btn.addEventListener("click", () => this._pdf(btn.dataset.num, btn.dataset.dl === "1", btn, btn.dataset.file))
     );
   }
 
@@ -124,6 +124,7 @@ class DolomitiBillsCard extends HTMLElement {
     const badge = f === "tutte" ? `<ha-icon class="kind ${b.fornitura}" icon="${icon}"></ha-icon>` : "";
     const state = b.pagata ? `<span class="ok">${this._esc(b.stato)}</span>` : `<span class="due">${this._esc(b.stato)}</span>`;
     const num = this._esc(b.numero);
+    const file = this._esc(this._fileName(b));
     return `
       <div class="bill">
         <div class="info">
@@ -131,66 +132,276 @@ class DolomitiBillsCard extends HTMLElement {
           <div class="sub">Emessa: ${this._date(b.emissione)} · Scadenza: ${this._date(b.scadenza)} · Stato: ${state}</div>
         </div>
         <div class="actions">
-          <button data-num="${num}" data-dl="0">Apri PDF</button>
-          <button data-num="${num}" data-dl="1">Scarica PDF</button>
+          <button data-num="${num}" data-file="${file}" data-dl="0">Apri PDF</button>
+          <button data-num="${num}" data-file="${file}" data-dl="1">Scarica PDF</button>
         </div>
       </div>`;
   }
 
   // ---------- PDF ----------
-  async _pdf(numero, download, btn) {
-    if (this._busy.has(numero + download)) return;
-    this._busy.add(numero + download);
+  _fileName(b) {
+    // Stesso nome del server: AAAA-MM-GG-bolletta-<luce|gas>-dolomiti-<numero>.pdf
+    const num = String(b.numero || "").replace(/[^A-Za-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "") || "bolletta";
+    const kind = b.fornitura === "gas" ? "gas" : "luce";
+    const m = /^(\d{4}-\d{2}-\d{2})/.exec(String(b.emissione || ""));
+    return (m ? m[1] + "-" : "") + "bolletta-" + kind + "-dolomiti-" + num + ".pdf";
+  }
+
+  async _pdf(numero, download, btn, fileName) {
+    const key = numero + download;
+    if (this._busy.has(key)) return;
+    this._busy.add(key);
     const label = btn.textContent;
-    btn.textContent = "Attendere…";
+    btn.textContent = download ? "Download…" : "Caricamento…";
     btn.disabled = true;
-    // App Android di Home Assistant: non sa passare un blob: ad altre app,
-    // quindi le diamo un link firmato temporaneo e ci pensa il suo gestore download
-    if (window.externalApp) {
-      try {
-        const base = `/api/dolomiti_energia/bill/${encodeURIComponent(numero)}?download=1`;
-        const res = await this._hass.callWS({ type: "auth/sign_path", path: base, expires: 120 });
-        window.location.href = this._hass.hassUrl(res.path);
-      } catch (err) {
-        this._notify(err);
-      } finally {
-        btn.textContent = label;
-        btn.disabled = false;
-        this._busy.delete(numero + download);
-      }
-      return;
-    }
-    // La finestra va aperta subito, altrimenti il browser la blocca come popup
-    const win = download ? null : window.open("", "_blank");
+    const path = `/api/dolomiti_energia/bill/${encodeURIComponent(numero)}`;
+    const saveAs = /^[A-Za-z0-9_.-]{1,160}\.pdf$/.test(String(fileName || "")) ? fileName : `Bolletta_${numero}.pdf`;
     try {
-      const resp = await this._hass.fetchWithAuth(
-        `/api/dolomiti_energia/bill/${encodeURIComponent(numero)}${download ? "?download=1" : ""}`
-      );
-      if (!resp.ok) throw new Error((await resp.text()) || `HTTP ${resp.status}`);
-      const blob = await resp.blob();
-      const url = URL.createObjectURL(new Blob([blob], { type: "application/pdf" }));
       if (download) {
-        const cd = resp.headers.get("Content-Disposition") || "";
-        const m = cd.match(/filename="([^"]+)"/);
+        try {
+          // Link firmato: funziona anche nell'app Android, con il nome vero del file
+          await this._downloadSigned(path, saveAs);
+          return;
+        } catch (_e) { /* si prova il download di riserva */ }
+      }
+      const resp = await this._hass.fetchWithAuth(path, { cache: "no-store" });
+      if (!resp.ok) throw new Error((await resp.text()) || `HTTP ${resp.status}`);
+      const pdf = await resp.blob();
+      if (download) {
+        const url = URL.createObjectURL(new Blob([pdf], { type: "application/pdf" }));
         const a = document.createElement("a");
         a.href = url;
-        a.download = m ? m[1] : `Bolletta_${numero}.pdf`;
-        document.body.appendChild(a);
+        a.download = saveAs;
+        this.shadowRoot.appendChild(a);
         a.click();
         a.remove();
-      } else if (win) {
-        win.location.href = url;
+        setTimeout(() => URL.revokeObjectURL(url), 120000);
       } else {
-        window.open(url, "_blank");
+        await this._viewPdfWithPdfJs(pdf, numero, saveAs);
       }
-      setTimeout(() => URL.revokeObjectURL(url), 120000);
     } catch (err) {
-      if (win) win.close();
       this._notify(err);
     } finally {
       btn.textContent = label;
       btn.disabled = false;
-      this._busy.delete(numero + download);
+      this._busy.delete(key);
+    }
+  }
+
+  async _downloadSigned(path, filename) {
+    // HA signs this exact same-origin path using the current user's session.
+    // Never log, persist or share the temporary signature.
+    let timer;
+    let result;
+    try {
+      result = await Promise.race([
+        this._hass.callWS({type: "auth/sign_path", path: path + "?download=1", expires: 120}),
+        new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new Error("Timeout firma URL")), 15000);
+        })
+      ]);
+    } finally { clearTimeout(timer); }
+    if (!result || typeof result.path !== "string" || !result.path.startsWith("/")) {
+      throw new Error("URL firmato non valido");
+    }
+    const url = new URL(result.path, window.location.origin);
+    if (url.origin !== window.location.origin || url.pathname !== path ||
+        url.searchParams.get("download") !== "1" || !url.searchParams.get("authSig")) {
+      throw new Error("URL firmato non valido");
+    }
+    const anchor = document.createElement("a");
+    anchor.href = url.pathname + url.search;
+    anchor.download = filename;
+    anchor.rel = "noreferrer";
+    anchor.referrerPolicy = "no-referrer";
+    anchor.style.display = "none";
+    this.shadowRoot.appendChild(anchor);
+    try { anchor.click(); } finally { anchor.remove(); }
+  }
+
+  async _loadPdfJs() {
+    // pdf.js 4.10.38 (Apache-2.0) is bundled with the integration and served by
+    // Home Assistant itself: no CDN, works offline, no third-party code in HA's origin.
+    if (!DolomitiBillsCard._pdfJsPromise) {
+      DolomitiBillsCard._pdfJsPromise = import(
+        "/dolomiti_energia/pdfjs/pdf.min.mjs?v=4.10.38"
+      ).then((pdfjs) => {
+        pdfjs.GlobalWorkerOptions.workerSrc =
+          "/dolomiti_energia/pdfjs/pdf.worker.min.mjs?v=4.10.38";
+        return pdfjs;
+      }).catch((error) => {
+        DolomitiBillsCard._pdfJsPromise = null;
+        throw error;
+      });
+    }
+    return DolomitiBillsCard._pdfJsPromise;
+  }
+
+  async _viewPdfWithPdfJs(pdfBlob, invoiceNumber, fileName) {
+    // Native dialog stays in the same Android WebView; no external browser,
+    // no blob: navigation and no publicly accessible file URL.
+    if (this._pdfViewerDialog && this._pdfViewerDialog.open) {
+      this._pdfViewerDialog.close();
+    }
+    const host = document.createElement("div");
+    const root = host.attachShadow({ mode: "open" });
+    const style = document.createElement("style");
+    style.textContent = [
+      "dialog{box-sizing:border-box;width:min(96vw,950px);height:min(94dvh,1050px);",
+      "max-width:96vw;max-height:94vh;padding:0;border:1px solid var(--divider-color);",
+      "border-radius:12px;background:var(--card-background-color,#fff);",
+      "color:var(--primary-text-color,#222);box-shadow:0 12px 42px #0005}",
+      "dialog::backdrop{background:#0009}",
+      ".panel{height:100%;display:flex;flex-direction:column;min-height:0}",
+      ".top{display:flex;align-items:center;justify-content:space-between;",
+      "gap:12px;padding:11px 14px;border-bottom:1px solid var(--divider-color)}",
+      ".heading{font-weight:600;font-size:1em;overflow-wrap:anywhere}",
+      ".controls{display:flex;align-items:center;justify-content:center;gap:8px;",
+      "padding:9px;border-bottom:1px solid var(--divider-color);flex-wrap:wrap}",
+      "button{border:1px solid var(--divider-color);border-radius:8px;",
+      "background:var(--secondary-background-color,#f5f5f5);",
+      "color:var(--primary-text-color,#222);font:inherit;min-width:38px;",
+      "min-height:40px;padding:6px 12px;cursor:pointer}",
+      "button:disabled{opacity:.45;cursor:wait}",
+      ".scroll{flex:1;min-height:0;overflow:auto;background:#7773;text-align:center;",
+      "padding:10px;box-sizing:border-box}",
+      "canvas{display:block;margin:0 auto;max-width:none;background:white;box-shadow:0 2px 8px #0003}",
+      ".status{padding:7px 12px;font-size:.85em;color:var(--secondary-text-color)}",
+      "@media(max-width:480px){.top{padding:7px 10px}.controls{gap:5px;padding:6px}",
+      "button{padding:5px 9px;min-width:35px}.scroll{padding:4px}}"
+    ].join("");
+    const dialog = document.createElement("dialog");
+    const panel = document.createElement("div");
+    panel.className = "panel";
+    const top = document.createElement("div");
+    top.className = "top";
+    const heading = document.createElement("div");
+    heading.className = "heading";
+    heading.textContent = fileName ? String(fileName).replace(/\.pdf$/i, "") : "Bolletta Dolomiti " + invoiceNumber;
+    const close = document.createElement("button");
+    close.type = "button";
+    close.textContent = "Chiudi";
+    close.addEventListener("click", () => dialog.close());
+    top.append(heading, close);
+
+    const controls = document.createElement("div");
+    controls.className = "controls";
+    const makeButton = (text, handler) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = text;
+      button.addEventListener("click", handler);
+      return button;
+    };
+    const prev = makeButton("‹", () => { if (pageNumber > 1 && !busy) { pageNumber--; void render(); } });
+    const indicator = document.createElement("span");
+    indicator.textContent = "—";
+    const next = makeButton("›", () => {
+      if (pdfDocument && pageNumber < pdfDocument.numPages && !busy) {
+        pageNumber++;
+        void render();
+      }
+    });
+    const minus = makeButton("−", () => {
+      if (!busy && zoom > 0.6) { zoom = Math.max(0.6, zoom - 0.2); void render(); }
+    });
+    const plus = makeButton("+", () => {
+      if (!busy && zoom < 2.4) { zoom = Math.min(2.4, zoom + 0.2); void render(); }
+    });
+    controls.append(prev, indicator, next, minus, plus);
+
+    const scroll = document.createElement("div");
+    scroll.className = "scroll";
+    const canvas = document.createElement("canvas");
+    scroll.appendChild(canvas);
+    const status = document.createElement("div");
+    status.className = "status";
+    status.setAttribute("role", "status");
+    status.textContent = "Caricamento visualizzatore PDF…";
+    panel.append(top, controls, scroll, status);
+    dialog.appendChild(panel);
+    root.append(style, dialog);
+    document.body.appendChild(host);
+    this._pdfViewerDialog = dialog;
+
+    let pdfDocument = null;
+    let loadingTask = null;
+    let pageNumber = 1;
+    let zoom = 1;
+    let busy = false;
+    let closed = false;
+    let renderTask = null;
+
+    const render = async () => {
+      if (closed || busy || !pdfDocument) return;
+      busy = true;
+      prev.disabled = next.disabled = minus.disabled = plus.disabled = true;
+      status.textContent = "Rendering pagina…";
+      try {
+        const page = await pdfDocument.getPage(pageNumber);
+        if (closed) return;
+        const base = page.getViewport({ scale: 1 });
+        const fit = Math.min(1.8, Math.max(0.4, (scroll.clientWidth - 18) / base.width));
+        const viewport = page.getViewport({ scale: fit * zoom });
+        const ratio = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = Math.ceil(viewport.width * ratio);
+        canvas.height = Math.ceil(viewport.height * ratio);
+        canvas.style.width = viewport.width + "px";
+        canvas.style.height = viewport.height + "px";
+        const context = canvas.getContext("2d", { alpha: false });
+        if (!context) throw new Error("Canvas non disponibile");
+        renderTask = page.render({
+          canvasContext: context,
+          viewport,
+          transform: ratio === 1 ? undefined : [ratio, 0, 0, ratio, 0, 0]
+        });
+        await renderTask.promise;
+        if (!closed) {
+          indicator.textContent = pageNumber + " / " + pdfDocument.numPages;
+          status.textContent = "Zoom " + Math.round(zoom * 100) + "%";
+          scroll.scrollTop = 0;
+        }
+      } catch (error) {
+        if (!closed) status.textContent = "Errore di rendering. Usa Scarica PDF.";
+      } finally {
+        busy = false;
+        if (!closed) {
+          prev.disabled = pageNumber <= 1;
+          next.disabled = !pdfDocument || pageNumber >= pdfDocument.numPages;
+          minus.disabled = zoom <= 0.6;
+          plus.disabled = zoom >= 2.4;
+        }
+      }
+    };
+
+    dialog.addEventListener("close", () => {
+      closed = true;
+      if (renderTask) renderTask.cancel();
+      if (loadingTask) void loadingTask.destroy();
+      host.remove();
+      if (this._pdfViewerDialog === dialog) this._pdfViewerDialog = null;
+    }, { once: true });
+    dialog.showModal();
+
+    try {
+      const pdfjs = await this._loadPdfJs();
+      if (closed) return;
+      status.textContent = "Caricamento fattura…";
+      loadingTask = pdfjs.getDocument({
+        data: new Uint8Array(await pdfBlob.arrayBuffer()),
+        isEvalSupported: false,      // never compile code from document content
+        enableXfa: false,
+        disableAutoFetch: true
+      });
+      pdfDocument = await loadingTask.promise;
+      if (closed) return;
+      await render();
+    } catch (_error) {
+      if (!closed) {
+        status.textContent =
+          "Visualizzatore non disponibile o documento non leggibile. Chiudi e usa Scarica PDF.";
+        status.style.color = "var(--error-color,#c33)";
+      }
     }
   }
 

@@ -57,7 +57,21 @@ async def async_get_config_entry_diagnostics(
             ],
         }
 
+    coordinator = entry.runtime_data
+    supplies = getattr(coordinator, "_supplies", None) or []
+    # Per ogni bolletta solo stati, importi e tipo: servono per capire le bollette
+    # "non da pagare" (sotto soglia, riportate nella successiva) e le utenze multiple.
+    useful = re.compile(r"amount|importo|status|stato|pay|residu|riport|carr|type|commodity|supply|date|period",
+                        re.IGNORECASE)
+
+    def bill_summary(raw: dict) -> dict:
+        return {k: _shape(v, k) for k, v in raw.items()
+                if useful.search(k) and not isinstance(v, (dict, list))}
+
     return {
+        "forniture_trovate": len(supplies),
+        "forniture": [_shape(s) for s in supplies],
+        "bollette_riepilogo": [bill_summary(r) for r in data.raw_bills],
         "bollette_trovate": len(data.raw_bills),
         "esempio_bollette_raw": _shape(data.raw_bills[:2]),
         "bollette_normalizzate": [

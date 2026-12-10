@@ -15,7 +15,7 @@ from .coordinator import DolomitiConfigEntry
 _SENSITIVE = re.compile(
     r"fiscal|codicefiscale|cf$|address|indirizzo|street|via|city|cap|zip|pod|pdr|"
     r"name|nome|cognome|surname|email|mail|phone|tel|iban|account|partner|customer|"
-    r"user|token|matricola|contatore|cod|contract|asset|number|url|file|point|iban|fiscal",
+    r"user|token|matricola|contatore|cod|contract|asset|number|url|file|point|iban|fiscal|^id$",
     re.IGNORECASE,
 )
 

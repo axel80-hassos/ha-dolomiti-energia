@@ -70,7 +70,7 @@ class DolomitiBillsCard extends HTMLElement {
     }
     return Object.keys(years)
       .sort((a, b) => String(b).localeCompare(String(a)))
-      .map((y) => ({ year: y, bills: years[y], total: years[y].reduce((s, b) => s + (Number(b.importo) || 0), 0) }));
+      .map((y) => ({ year: y, bills: years[y], total: years[y].reduce((s, b) => s + (b.riportata ? 0 : Number(b.importo) || 0), 0) }));
   }
 
   // ---------- disegno ----------
@@ -130,6 +130,7 @@ class DolomitiBillsCard extends HTMLElement {
         <div class="info">
           <div class="head">${badge}${this._esc(b.periodo || this._date(b.emissione))} · ${this._eur(b.importo)}</div>
           <div class="sub">Emessa: ${this._date(b.emissione)} · Scadenza: ${this._date(b.scadenza)} · Stato: ${state}</div>
+          ${b.riportata ? `<div class="sub carry">Sotto 20 €: importo riportato nella bolletta successiva, non conteggiato nel totale</div>` : ""}
         </div>
         <div class="actions">
           <button data-num="${num}" data-file="${file}" data-dl="0">Apri PDF</button>
@@ -436,6 +437,7 @@ DolomitiBillsCard.styles = `
   .kind.luce { color: #ffb300; }
   .kind.gas { color: #ff7043; }
   .ok { color: var(--success-color, #43a047); }
+  .carry { font-style: italic; }
   .due { color: var(--error-color, #e53935); font-weight: 600; }
   .actions { display: flex; gap: 8px; flex-shrink: 0; }
   button { background: var(--primary-color); color: var(--text-primary-color, #fff); border: none;

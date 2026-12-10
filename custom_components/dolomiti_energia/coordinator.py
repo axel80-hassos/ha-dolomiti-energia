@@ -24,7 +24,7 @@ from .api import (
     parse_date,
     pdf_text,
 )
-from .const import DOMAIN, UPDATE_INTERVAL
+from .const import CARRY_OVER_THRESHOLD, DOMAIN, UPDATE_INTERVAL
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -108,10 +108,36 @@ class DolomitiData:
         upcoming = [b for b in self.unpaid if b["due_date"] and b["due_date"] >= today]
         return min(upcoming, key=lambda b: b["due_date"]) if upcoming else None
 
+    @property
+    def carried_over(self) -> set[str]:
+        """Numeri delle bollette sotto soglia riportate nella successiva.
+
+        Il portale non le distingue: si riconoscono dall'importo. Una bolletta conta
+        come riportata solo se della stessa fornitura ne esiste già una successiva,
+        che ne comprende l'importo; l'ultima resta nel conto finché non arriva l'altra.
+        """
+        carried: set[str] = set()
+        for kind in {b["commodity"] for b in self.bills}:
+            same = sorted(
+                (b for b in self.bills if b["commodity"] == kind and (b["issue_date"] or b["due_date"])),
+                key=lambda b: b["issue_date"] or b["due_date"],
+            )
+            for bill, nxt in zip(same, same[1:]):
+                amount = bill["amount"]
+                if amount is not None and 0 < amount < CARRY_OVER_THRESHOLD and nxt and bill["number"]:
+                    carried.add(str(bill["number"]))
+        return carried
+
+    def is_carried_over(self, bill: dict) -> bool:
+        return str(bill.get("number")) in self.carried_over
+
     def year_total(self, year: int, commodity: str | None = None) -> float:
         total = 0.0
+        carried = self.carried_over
         for b in self.bills:
             if commodity and b["commodity"] != commodity:
+                continue
+            if str(b["number"]) in carried:
                 continue
             ref: date | None = b["issue_date"] or b["due_date"]
             if ref and ref.year == year:
@@ -122,8 +148,14 @@ class DolomitiData:
         """Costo medio al mese negli ultimi 12 mesi (in base ai periodi fatturati)."""
         limit = dt_util.now().date() - timedelta(days=365)
         amount, months = 0.0, 0
+        carried = self.carried_over
         for b in self.bills:
             if b["commodity"] != commodity or not b.get("period_to") or b["period_to"] < limit:
+                continue
+            if str(b["number"]) in carried:
+                # Importo già compreso nella bolletta successiva: contano solo i suoi mesi
+                start, end = b.get("period_from") or b["period_to"], b["period_to"]
+                months += (end.year - start.year) * 12 + end.month - start.month + 1
                 continue
             start, end = b.get("period_from") or b["period_to"], b["period_to"]
             months += (end.year - start.year) * 12 + end.month - start.month + 1

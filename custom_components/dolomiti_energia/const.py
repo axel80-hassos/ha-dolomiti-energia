@@ -29,3 +29,7 @@ USER_AGENT = (
 # L'area clienti aggiorna i dati poche volte al giorno: non serve interrogarla spesso.
 UPDATE_INTERVAL = timedelta(hours=6)
 MAX_BILL_PAGES = 6
+
+# Le bollette sotto questa soglia non vengono addebitate: l'importo passa nella
+# bolletta successiva della stessa fornitura (che quindi lo comprende già).
+CARRY_OVER_THRESHOLD = 20.0

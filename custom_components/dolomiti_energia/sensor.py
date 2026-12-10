@@ -204,7 +204,9 @@ _STATI = {"PAYED": "Pagata", "PAID": "Pagata", "NOT_PAYED": "Da pagare", "EXPIRE
 def _history_attrs(d: DolomitiData) -> dict[str, Any]:
     """Elenco completo delle bollette per la card dello storico."""
     bollette, anni = [], {}
+    carried = d.carried_over
     for b in d.bills:
+        riportata = str(b["number"]) in carried
         ref = b["issue_date"] or b["due_date"]
         anno = ref.year if ref else None
         stato = _STATI.get(str(b["status"]).upper(), "Pagata" if b["paid"] else "Da pagare")
@@ -218,8 +220,9 @@ def _history_attrs(d: DolomitiData) -> dict[str, Any]:
             "importo": b["amount"],
             "stato": stato,
             "pagata": b["paid"],
+            "riportata": riportata,
         })
-        if anno:
+        if anno and not riportata:
             t = anni.setdefault(str(anno), {"luce": 0.0, "gas": 0.0, "totale": 0.0, "numero": 0})
             t[b["commodity"] or "altro"] = round(t.get(b["commodity"] or "altro", 0) + (b["amount"] or 0), 2)
             t["totale"] = round(t["totale"] + (b["amount"] or 0), 2)

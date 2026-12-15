@@ -78,11 +78,18 @@ def _kwh_attrs(d: DolomitiData, which: str) -> dict[str, Any]:
 def _monthly_attrs(sd: SupplyData | None, band: str = "total") -> dict[str, Any]:
     if not sd:
         return {}
-    return {
+    attrs = {
         "anno": sd.billed_year,
         "media_mensile": _r(sd.billed.get("average")),
         "mesi": {MONTHS[m]: _r(c.get(band)) for m, c in sorted(sd.monthly.items())},
     }
+    if sd.billed_prev:
+        attrs |= {
+            "anno_precedente": sd.billed_prev_year,
+            "totale_anno_precedente": _r(sd.billed_prev.get(band)),
+            "mesi_anno_precedente": {MONTHS[m]: _r(c.get(band)) for m, c in sorted(sd.monthly_prev.items())},
+        }
+    return attrs
 
 
 def _last_month_value(sd: SupplyData | None) -> float | None:
@@ -446,7 +453,7 @@ SENSORS: tuple[DolomitiSensorDescription, ...] = (
         key="luce_prezzo_variabile", translation_key="luce_prezzo_variabile",
         native_unit_of_measurement="EUR/kWh", suggested_display_precision=4, icon="mdi:cash-plus",
         value_fn=lambda d: (d.prices.get("luce") or {}).get("costo_variabile"),
-        attrs_fn=lambda d: _price_attrs(d, "luce"), exists_fn=_has_luce,
+        attrs_fn=lambda d: _price_attrs(d, "luce") | {"storico": d.price_series("luce")}, exists_fn=_has_luce,
     ),
     DolomitiSensorDescription(
         key="luce_quota_fissa", translation_key="luce_quota_fissa",
@@ -475,7 +482,7 @@ SENSORS: tuple[DolomitiSensorDescription, ...] = (
         key="gas_prezzo_variabile", translation_key="gas_prezzo_variabile",
         native_unit_of_measurement="EUR/m³", suggested_display_precision=4, icon="mdi:cash-plus",
         value_fn=lambda d: (d.prices.get("gas") or {}).get("costo_variabile"),
-        attrs_fn=lambda d: _price_attrs(d, "gas"), exists_fn=_has_gas,
+        attrs_fn=lambda d: _price_attrs(d, "gas") | {"storico": d.price_series("gas")}, exists_fn=_has_gas,
     ),
     DolomitiSensorDescription(
         key="gas_quota_fissa", translation_key="gas_quota_fissa",
@@ -596,7 +603,7 @@ def _supply_sensors(kind: str) -> tuple[SupplySensorDescription, ...]:
             native_unit_of_measurement="EUR/kWh" if luce else "EUR/m³", suggested_display_precision=4,
             icon="mdi:cash-plus",
             value_fn=lambda sd, d: _sd_price(sd, "costo_variabile"),
-            attrs_fn=lambda sd, d: _price_attrs_of(sd.prices),
+            attrs_fn=lambda sd, d: _price_attrs_of(sd.prices) | {"storico": d.price_series(supply=sd)},
         ),
         SupplySensorDescription(
             key="quota_fissa", translation_key="utenza_quota_fissa", icon="mdi:cash-lock",
@@ -719,7 +726,8 @@ def _account_device(entry: DolomitiConfigEntry) -> DeviceInfo:
 class DolomitiSensor(CoordinatorEntity[DolomitiCoordinator], SensorEntity):
     _attr_has_entity_name = True
     # Elenchi lunghi: utili alle card, inutili nello storico del database
-    _unrecorded_attributes = frozenset({"bollette", "anni", "orari", "giorni", "mesi", "storico", "utenze"})
+    _unrecorded_attributes = frozenset({"bollette", "anni", "orari", "giorni", "mesi", "storico", "utenze",
+                                        "mesi_anno_precedente"})
     entity_description: DolomitiSensorDescription
 
     def __init__(
@@ -752,7 +760,7 @@ class DolomitiSupplySensor(CoordinatorEntity[DolomitiCoordinator], SensorEntity)
     """Sensore di una singola utenza: un dispositivo per fornitura (es. "Luce – Via Roma 12")."""
 
     _attr_has_entity_name = True
-    _unrecorded_attributes = frozenset({"orari", "giorni", "mesi", "storico"})
+    _unrecorded_attributes = frozenset({"orari", "giorni", "mesi", "storico", "mesi_anno_precedente"})
     entity_description: SupplySensorDescription
 
     def __init__(

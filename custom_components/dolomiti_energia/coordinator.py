@@ -41,6 +41,13 @@ _LOGGER = logging.getLogger(__name__)
 
 STORAGE_VERSION = 1
 CACHE_FORMAT = 2  # cambia se cambia la struttura dei dati salvati
+HISTORY_DAYS = 800  # storico prezzi: bollette degli ultimi ~2 anni
+BACKFILL_PER_UPDATE = 4  # PDF vecchi letti a ogni aggiornamento (poi restano in archivio)
+
+
+def _price_summary(prices: dict) -> dict:
+    keys = ("costo_variabile", "quota_fissa_mese", "prezzo_medio", "fasce", "unita")
+    return {k: prices[k] for k in keys if prices.get(k) is not None}
 
 
 def _num(value: Any, digits: int = 3) -> float | None:
@@ -65,6 +72,9 @@ class SupplyData:
     details: dict = field(default_factory=dict)
     billed: dict = field(default_factory=dict)
     billed_year: int | None = None
+    # consumi fatturati dell'anno prima (per il confronto nei grafici)
+    billed_prev: dict = field(default_factory=dict)
+    billed_prev_year: int | None = None
     readings: list[dict] = field(default_factory=list)
     # contatore 2G (solo luce)
     m2g_day: dict = field(default_factory=dict)
@@ -118,6 +128,14 @@ class SupplyData:
         return _num(self.billed.get(band)) if self.billed else None
 
     @property
+    def monthly_prev(self) -> dict[int, dict]:
+        return {
+            int(c["month"]): c
+            for c in self.billed_prev.get("consumptions") or []
+            if isinstance(c, dict) and c.get("month") is not None
+        }
+
+    @property
     def last_month(self) -> dict | None:
         months = self.monthly
         return months[max(months)] if months else None
@@ -152,6 +170,8 @@ class DolomitiData:
     consumption_raw: Any = None  # mese corrente / precedente della fornitura preferita (2G)
     payments: dict = field(default_factory=dict)
     supplies: list[SupplyData] = field(default_factory=list)
+    # prezzi letti dai PDF di ogni bolletta: {numero bolletta: {...}}
+    price_history: dict[str, dict] = field(default_factory=dict)
 
     # ---- forniture ----
     def supplies_of(self, kind: str) -> list[SupplyData]:
@@ -289,6 +309,26 @@ class DolomitiData:
         values = [a / m for a, m in groups.values() if m]
         return round(sum(values), 2) if values else None
 
+    def price_series(self, commodity: str | None = None, supply: SupplyData | None = None) -> list[dict]:
+        """Prezzi bolletta per bolletta (dal più vecchio), per i grafici dell'andamento."""
+        if supply is None and commodity and self.is_multi(commodity):
+            supply = self._primary(commodity)
+        out = []
+        for b in self.bills_of(supply, commodity):
+            p = self.price_history.get(str(b["number"]))
+            if not p or p.get("costo_variabile") is None:
+                continue
+            start = b.get("period_from") or b["issue_date"]
+            out.append({
+                "dal": start.isoformat() if start else None,
+                "periodo": b["period"],
+                "costo": p.get("costo_variabile"),
+                "quota_fissa": p.get("quota_fissa_mese"),
+                "prezzo_medio": p.get("prezzo_medio"),
+                **({"fasce": p["fasce"]} if p.get("fasce") else {}),
+            })
+        return sorted(out, key=lambda x: x["dal"] or "")
+
     # ---- consumi luce (contatore 2G, fornitura preferita) ----
     def consumption(self, which: str) -> dict | None:
         """which = currentMonth / previousMonth."""
@@ -305,6 +345,7 @@ class DolomitiData:
             "bills": self.bills, "raw_bills": self.raw_bills,
             "consumption_raw": self.consumption_raw, "payments": self.payments,
             "supplies": [s.__dict__ for s in self.supplies],
+            "price_history": self.price_history,
         })
 
     @classmethod
@@ -314,6 +355,7 @@ class DolomitiData:
             bills=raw["bills"], raw_bills=raw["raw_bills"],
             consumption_raw=raw.get("consumption_raw"), payments=raw.get("payments") or {},
             supplies=[SupplyData(**s) for s in raw.get("supplies") or []],
+            price_history=raw.get("price_history") or {},
         )
 
 
@@ -441,8 +483,9 @@ class DolomitiCoordinator(DataUpdateCoordinator[DolomitiData]):
         bills = [normalize_bill(b) for b in raw]
         bills.sort(key=lambda b: (b["issue_date"] or b["due_date"] or date.min), reverse=True)
         assign_bills(bills, sds)
-        data = DolomitiData(bills=bills, raw_bills=raw, supplies=sds)
         previous = self.data
+        data = DolomitiData(bills=bills, raw_bills=raw, supplies=sds,
+                            price_history=dict(previous.price_history) if previous else {})
 
         # Le sezioni aggiuntive non devono mai bloccare le bollette: vanno in
         # parallelo e se una non risponde si tengono i suoi dati precedenti.
@@ -494,11 +537,20 @@ class DolomitiCoordinator(DataUpdateCoordinator[DolomitiData]):
         year = dt_util.now().year
 
         async def billed() -> None:
-            sd.billed = await self.api.get_billed_consumption(sd.supply, year)
-            sd.billed_year = year
-            if not sd.billed.get("consumptions"):  # a inizio anno: l'anno precedente
-                sd.billed = await self.api.get_billed_consumption(sd.supply, year - 1)
-                sd.billed_year = year - 1
+            current, previous = await asyncio.gather(
+                self.api.get_billed_consumption(sd.supply, year),
+                self.api.get_billed_consumption(sd.supply, year - 1),
+            )
+            if current.get("consumptions"):
+                sd.billed, sd.billed_year = current, year
+                sd.billed_prev, sd.billed_prev_year = previous, year - 1
+            else:  # a inizio anno: si mostra l'anno precedente
+                sd.billed, sd.billed_year = previous, year - 1
+                if old and old.billed_year == year - 2:
+                    sd.billed_prev, sd.billed_prev_year = old.billed, old.billed_year
+                else:
+                    sd.billed_prev = await self.api.get_billed_consumption(sd.supply, year - 2)
+                    sd.billed_prev_year = year - 2
 
         async def readings() -> None:
             sd.readings = await self.api.get_meter_reads(sd.supply, year)
@@ -513,6 +565,8 @@ class DolomitiCoordinator(DataUpdateCoordinator[DolomitiData]):
             sd.details = sd.details or old.details
             if not sd.billed:
                 sd.billed, sd.billed_year = old.billed, old.billed_year
+            if not sd.billed_prev:
+                sd.billed_prev, sd.billed_prev_year = old.billed_prev, old.billed_prev_year
             sd.readings = sd.readings or old.readings
         errors = [r for r in results if isinstance(r, BaseException)]
 
@@ -573,3 +627,37 @@ class DolomitiCoordinator(DataUpdateCoordinator[DolomitiData]):
                 raise result
             if isinstance(result, BaseException):
                 _LOGGER.warning("Prezzi non disponibili: %s", result)
+
+        # Storico dei prezzi: l'ultima bolletta di ogni fornitura più, un po' alla
+        # volta, le bollette precedenti (PDF già archiviati o scaricati una volta sola)
+        for sd in data.supplies:
+            if sd.prices.get("bolletta"):
+                data.price_history[str(sd.prices["bolletta"])] = _price_summary(sd.prices)
+        await self._backfill_prices(data)
+
+    async def _backfill_prices(self, data: DolomitiData) -> None:
+        from .bill_files import async_get_pdf
+
+        limit = dt_util.now().date() - timedelta(days=HISTORY_DAYS)
+        todo = [
+            b for b in data.bills
+            if b["number"] and str(b["number"]) not in data.price_history
+            and b["commodity"] in ("luce", "gas")
+            and (b["issue_date"] or b["due_date"] or date.min) >= limit
+        ][:BACKFILL_PER_UPDATE]
+        for b in todo:
+            number = str(b["number"])
+            raw = next((r for r in data.raw_bills if str(r.get("billNumber")) == number), None)
+            if not raw or not raw.get("billUrl"):
+                continue
+            try:
+                pdf = await async_get_pdf(self.hass, self, raw)
+                text = await self.hass.async_add_executor_job(pdf_text, pdf)
+            except DolomitiAuthError:
+                raise
+            except Exception as err:  # noqa: BLE001 - si riprova al giro dopo
+                _LOGGER.debug("Storico prezzi: bolletta non letta (%s)", err)
+                continue
+            prices = parse_bill_prices(text)
+            # anche se il PDF non ha i prezzi si segna, per non riscaricarlo ogni volta
+            data.price_history[number] = _price_summary(prices) if prices else {}

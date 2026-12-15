@@ -35,7 +35,7 @@ Integrazione **non ufficiale** che legge le bollette di luce e gas dall'area cli
 ### Luce – consumi fatturati e letture
 | Sensore | Descrizione |
 |---|---|
-| Consumo luce anno (fatturato) | kWh dell'anno, mese per mese negli attributi |
+| Consumo luce anno (fatturato) | kWh dell'anno, mese per mese negli attributi, con l'anno precedente per il confronto |
 | Consumo luce ultimo mese fatturato | kWh dell'ultimo mese, con F1/F2/F3 |
 | Consumo luce F1 / F2 / F3 anno | kWh per fascia oraria |
 | Lettura contatore luce | Somma F1+F2+F3 (le singole fasce sono disattivate di default) |
@@ -43,7 +43,7 @@ Integrazione **non ufficiale** che legge le bollette di luce e gas dall'area cli
 ### Gas
 | Sensore | Descrizione |
 |---|---|
-| Consumo gas anno | Smc dell'anno, mese per mese negli attributi |
+| Consumo gas anno | Smc dell'anno, mese per mese negli attributi, con l'anno precedente per il confronto |
 | Consumo gas ultimo mese | Smc dell'ultimo mese fatturato |
 | Lettura contatore gas | Ultima lettura, per il pannello Energia |
 | Consumo gas anno in kWh | Smc × potere calorifico / 3,6 |
@@ -63,7 +63,7 @@ Integrazione **non ufficiale** che legge le bollette di luce e gas dall'area cli
 ### Prezzi (letti dal PDF dell'ultima bolletta)
 | Sensore | Descrizione |
 |---|---|
-| Costo luce al kWh | Costo di ogni kWh in più: consumi + accisa, IVA inclusa, senza quote fisse (ideale per ricariche auto e stime) |
+| Costo luce al kWh | Costo di ogni kWh in più: consumi + accisa, IVA inclusa, senza quote fisse (ideale per ricariche auto e stime). Nell'attributo `storico` il prezzo di ogni bolletta degli ultimi 2 anni, per il grafico dell'andamento |
 | Quota fissa luce | Quote fisse mensili (vendita, rete, potenza), IVA inclusa |
 | Prezzo medio luce | Totale bolletta / kWh, tutto compreso |
 | Costo luce F1 / F2 / F3 / F23 al kWh | Solo con offerte biorarie o multiorarie: costo di ogni kWh in più per fascia, tutto compreso come sopra |

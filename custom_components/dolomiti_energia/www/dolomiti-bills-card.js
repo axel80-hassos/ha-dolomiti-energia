@@ -6,6 +6,7 @@
  *   title: Storico bollette luce      (facoltativo)
  *   fornitura: luce                   (luce | gas | tutte, default tutte)
  *   entity: sensor.dolomiti_energia_storico_bollette   (facoltativo)
+ *   utenza: Via Roma 12               (facoltativo, con più utenze: solo quelle di quell'indirizzo)
  */
 const DEFAULT_ENTITY = "sensor.dolomiti_energia_storico_bollette";
 
@@ -59,7 +60,12 @@ class DolomitiBillsCard extends HTMLElement {
     const st = this._hass && this._hass.states[this._config.entity];
     const list = (st && st.attributes.bollette) || [];
     const f = String(this._config.fornitura || "tutte").toLowerCase();
-    return list.filter((b) => f === "tutte" || b.fornitura === f);
+    const u = String(this._config.utenza || "").trim().toLowerCase();
+    return list.filter(
+      (b) =>
+        (f === "tutte" || b.fornitura === f) &&
+        (!u || String(b.utenza || "").toLowerCase() === u || String(b.utenza_id || "").toLowerCase() === u)
+    );
   }
 
   _byYear(bills) {
@@ -78,7 +84,8 @@ class DolomitiBillsCard extends HTMLElement {
     if (!this.shadowRoot || !this._config) return;
     const st = this._hass && this._hass.states[this._config.entity];
     const f = String(this._config.fornitura || "tutte").toLowerCase();
-    const title = this._config.title || (f === "luce" ? "Storico bollette luce" : f === "gas" ? "Storico bollette gas" : "Storico bollette Dolomiti");
+    const base = f === "luce" ? "Storico bollette luce" : f === "gas" ? "Storico bollette gas" : "Storico bollette Dolomiti";
+    const title = this._config.title || (this._config.utenza ? `${base} – ${this._config.utenza}` : base);
 
     let body;
     if (!st) {
@@ -129,6 +136,7 @@ class DolomitiBillsCard extends HTMLElement {
       <div class="bill">
         <div class="info">
           <div class="head">${badge}${this._esc(b.periodo || this._date(b.emissione))} · ${this._eur(b.importo)}</div>
+          ${b.utenza && !this._config.utenza ? `<div class="sub utenza"><ha-icon icon="mdi:home-outline"></ha-icon> ${this._esc(b.utenza)}</div>` : ""}
           <div class="sub">Emessa: ${this._date(b.emissione)} · Scadenza: ${this._date(b.scadenza)} · Stato: ${state}</div>
           ${b.riportata ? `<div class="sub carry">Sotto 20 €: importo riportato nella bolletta successiva, non conteggiato nel totale</div>` : ""}
         </div>
@@ -438,6 +446,8 @@ DolomitiBillsCard.styles = `
   .kind.gas { color: #ff7043; }
   .ok { color: var(--success-color, #43a047); }
   .carry { font-style: italic; }
+  .utenza { font-weight: 500; }
+  .utenza ha-icon { --mdc-icon-size: 14px; vertical-align: -2px; }
   .due { color: var(--error-color, #e53935); font-weight: 600; }
   .actions { display: flex; gap: 8px; flex-shrink: 0; }
   button { background: var(--primary-color); color: var(--text-primary-color, #fff); border: none;

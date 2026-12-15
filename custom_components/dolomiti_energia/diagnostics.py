@@ -75,13 +75,30 @@ async def async_get_config_entry_diagnostics(
         "bollette_trovate": len(data.raw_bills),
         "esempio_bollette_raw": _shape(data.raw_bills[:2]),
         "bollette_normalizzate": [
-            {k: (str(v) if v is not None else None) for k, v in b.items() if k != "number"}
+            {k: (str(v) if v is not None else None) for k, v in b.items()
+             if k not in ("number", "account", "pod", "supply_key")}
             for b in data.bills[:6]
         ],
         "pagamenti": _shape(data.payments),
         "consumi_mese": _shape(data.consumption_raw),
         "luce": supply(data.luce),
         "gas": supply(data.gas),
+        # Una voce per fornitura: quante bollette le sono state abbinate e cosa è stato letto
+        "utenze": [
+            {
+                "tipo": sd.kind,
+                "principale": sd is (data.luce if sd.kind == "luce" else data.gas),
+                "contatore_2g": sd.has_2g,
+                "addebito_automatico": sd.auto_payment,
+                "bollette_abbinate": len(data.bills_of(supply=sd)),
+                "consumi_fatturati": bool(sd.billed),
+                "letture": len(sd.readings),
+                "prezzi": sorted(k for k in (sd.prices or {}) if k not in ("bolletta",)),
+                "fasce": sorted((sd.prices or {}).get("fasce") or {}),
+            }
+            for sd in data.supplies
+        ],
+        "bollette_senza_utenza": sum(1 for b in data.bills if not b.get("supply_key")),
         "2g_giorno": {"data": str(data.m2g_day_date), "dati": _shape(data.m2g_day)},
         "2g_settimana": _shape(data.m2g_week),
         "2g_mese": _shape(data.m2g_month),

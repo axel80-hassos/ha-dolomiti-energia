@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import json
@@ -32,6 +33,11 @@ from .const import (
 )
 
 _LOGGER = logging.getLogger(__name__)
+
+# Il portale a volte è lento: oltre questi tempi la richiesta viene abbandonata
+# e ritentata all'aggiornamento successivo, senza bloccare Home Assistant.
+REQUEST_TIMEOUT = aiohttp.ClientTimeout(total=45, connect=15)
+PDF_TIMEOUT = aiohttp.ClientTimeout(total=90, connect=15)
 
 _CF_RE = re.compile(r"^[A-Z]{6}\d{2}[A-Z]\d{2}[A-Z]\d{3}[A-Z]$")
 _SETTINGS_RE = re.compile(r"var SETTINGS\s*=\s*(\{.*?\});", re.DOTALL)
@@ -200,7 +206,26 @@ def normalize_bill(raw: dict) -> dict:
         "status": status,
         "paid": is_paid(status, raw),
         "commodity": classify_commodity(supply, _pick(raw, "documentType", "podPdr")),
+        # Per abbinare la bolletta alla fornitura (account con più utenze)
+        "account": _pick(raw, "contractualAccount", "contractAccount", "contoContrattuale"),
+        "pod": _first_point(raw),
     }
+
+
+def _first_point(raw: dict) -> str | None:
+    """POD/PDR della bolletta: può essere una stringa, una lista o dentro supplyPoints."""
+    for key in ("podPdr", "pod", "pdr", "supplyPoint"):
+        value = raw.get(key)
+        if isinstance(value, list):
+            value = value[0] if value else None
+        if isinstance(value, dict):
+            value = value.get("podPdr")
+        if value:
+            return str(value)
+    points = raw.get("supplyPoints")
+    if isinstance(points, list) and points and isinstance(points[0], dict):
+        return points[0].get("podPdr")
+    return None
 
 
 _NUM_RE = re.compile(r"^-?\d{1,3}(?:[.\s]\d{3})*(?:,\d+)?$|^-?\d+(?:[.,]\d+)?$")
@@ -397,6 +422,7 @@ def parse_bill_prices(text: str) -> dict[str, Any] | None:
     total_val = _it_num(total.group(1)) if total else None
 
     variable_net = unit_price + sum(taxes.values())
+    bands = _band_prices(text, unit, unit_price, sum(taxes.values()), vat)
     return {
         "unita": unit,
         "quantita": qty,
@@ -408,7 +434,79 @@ def parse_bill_prices(text: str) -> dict[str, Any] | None:
         "mesi": months,
         "totale_bolletta": total_val,
         "prezzo_medio": round(total_val / qty, 4) if total_val and qty else None,
+        "fasce": bands,
     }
+
+
+_ROW_RE = re.compile(r"^([^\d\n]+?)\s+((?:\d[\d.]*,\d+\s*)+)$")
+
+
+def _band_prices(text: str, unit: str, unit_price: float, taxes: float, vat: float) -> dict[str, float]:
+    """Costo di ogni kWh in più per fascia (offerte biorarie / multiorarie).
+
+    Usa la tabella "FORMULA PREVISTA DALL'OFFERTA" (prezzo base, perdite,
+    dispacciamento, ...) per la parte "vendita" di ogni fascia e ci aggiunge la
+    quota rete e oneri, le imposte e l'IVA della bolletta. Con un'offerta
+    monoraria restituisce {} (vale il costo variabile normale).
+    """
+    if unit != "kWh":
+        return {}
+    start = text.find("FORMULA PREVISTA DALL")
+    if start < 0:
+        return {}
+    end = text.find("Formula:", start)
+    block = text[start:end if end > start else start + 3000]
+
+    header = re.search(r"^Fascia\s+(.+)$", block, re.MULTILINE)
+    if not header:
+        return {}
+    cols = header.group(1).split()
+    bands: list[str] = []
+    for c in cols:
+        if c in bands:
+            break
+        bands.append(c)
+    if not bands or len(cols) % len(bands):
+        return {}
+    periods = len(cols) // len(bands)
+    timed = [b for b in bands if b != "MONORARIA"]
+    if len(timed) < 2:
+        return {}
+
+    sale = dict.fromkeys(bands, 0.0)
+    for line in block[header.end():].splitlines():
+        m = _ROW_RE.match(line.strip())
+        if not m:
+            continue
+        values = [_it_num(v) for v in m.group(2).split()]
+        if len(values) == len(bands) * periods:
+            last = values[-len(bands):]
+            for band, v in zip(bands, last):
+                sale[band] += v
+        elif len(values) == len(timed) * periods:
+            for band, v in zip(timed, values[-len(timed):]):
+                sale[band] += v
+        elif len(values) in (periods, 1):
+            for band in bands:
+                sale[band] += values[-1]
+        else:
+            _LOGGER.debug("Riga prezzi non riconosciuta: %s", line)
+            return {}
+
+    # Quota rete e oneri per kWh: dalla riga "di cui" o per differenza
+    rete = None
+    q = text.find("QUOTA PER CONSUMI")
+    if q >= 0:
+        r = re.search(r"di cui spesa per la rete[^\n]*?([\d.,]+)\s*€/kWh", text[q:q + 600])
+        if r:
+            rete = _it_num(r.group(1))
+        else:
+            v = re.search(r"di cui spesa per vendita[^\n]*?([\d.,]+)\s*€/kWh", text[q:q + 600])
+            if v:
+                rete = unit_price - _it_num(v.group(1))
+    if rete is None:
+        return {}
+    return {b: round((sale[b] + rete + taxes) * (1 + vat), 4) for b in timed if sale[b] > 0}
 
 
 def pdf_text(pdf: bytes) -> str:
@@ -437,6 +535,23 @@ class DolomitiEnergiaApi:
         self._fiscal_code: str | None = None
         self._auth_host = AUTH_HOSTS[0]
         self._cookies: dict[str, str] = {}
+        self._token_lock = asyncio.Lock()
+        # Poche richieste alla volta: più veloce, ma senza sovraccaricare il portale
+        self._slots = asyncio.Semaphore(4)
+
+    # ------------------------- sessione salvata ---------------------------
+    def export_session(self) -> dict[str, Any]:
+        """Dati per riprendere la sessione dopo un riavvio (senza nuovo login)."""
+        return {"refresh_token": self._refresh_token, "fiscal_code": self._fiscal_code,
+                "auth_host": self._auth_host}
+
+    def import_session(self, saved: dict[str, Any] | None) -> None:
+        if not saved:
+            return
+        self._refresh_token = saved.get("refresh_token") or self._refresh_token
+        self._fiscal_code = saved.get("fiscal_code") or self._fiscal_code
+        if saved.get("auth_host") in AUTH_HOSTS:
+            self._auth_host = saved["auth_host"]
 
     def _collect_cookies(self, resp: aiohttp.ClientResponse) -> None:
         """Salva i cookie di risposta (anche dei redirect) senza affidarsi al cookie jar."""
@@ -470,8 +585,8 @@ class DolomitiEnergiaApi:
                 return
             except DolomitiAuthError:
                 raise
-            except (DolomitiApiError, aiohttp.ClientError, ValueError, KeyError) as err:
-                _LOGGER.warning("Login su %s non riuscito: %s", host, err)
+            except (DolomitiApiError, aiohttp.ClientError, TimeoutError, ValueError, KeyError) as err:
+                _LOGGER.warning("Login su %s non riuscito: %s", host, err or "il portale non risponde")
                 last_error = err
         raise DolomitiApiError(str(last_error))
 
@@ -488,6 +603,7 @@ class DolomitiEnergiaApi:
         # 1) pagina di login
         async with self._session.get(
             f"{base}/oauth2/v2.0/authorize",
+            timeout=REQUEST_TIMEOUT,
             params={
                 "client_id": CLIENT_ID,
                 "response_type": "code",
@@ -536,6 +652,7 @@ class DolomitiEnergiaApi:
         )
         async with self._session.post(
             self_asserted,
+            timeout=REQUEST_TIMEOUT,
             data={"request_type": "RESPONSE", user_field: self._email.strip(), pwd_field: self._password.strip()},
             headers={
                 "User-Agent": USER_AGENT,
@@ -572,6 +689,7 @@ class DolomitiEnergiaApi:
             async with self._session.get(
                 url,
                 params=params,
+                timeout=REQUEST_TIMEOUT,
                 headers={**headers, **self._cookie_header(), "Referer": login_page},
                 allow_redirects=False,
             ) as resp:
@@ -607,6 +725,7 @@ class DolomitiEnergiaApi:
         async with self._session.post(
             f"{self._auth_host}/{TENANT}/{POLICY.lower()}/oauth2/v2.0/token",
             data=payload,
+            timeout=REQUEST_TIMEOUT,
             # Il client è registrato come SPA: il token va chiesto "cross-origin"
             headers={"User-Agent": USER_AGENT, "Origin": ORIGIN},
         ) as resp:
@@ -625,23 +744,38 @@ class DolomitiEnergiaApi:
     async def _ensure_token(self) -> None:
         if self._access_token and time.time() < self._expires_at:
             return
+        # Con le richieste in parallelo il token va rinnovato una volta sola
+        async with self._token_lock:
+            if self._access_token and time.time() < self._expires_at:
+                return
+            await self._renew_token()
+
+    async def _renew_token(self) -> None:
         if self._refresh_token:
             try:
                 await self._token_request(
                     {"grant_type": "refresh_token", "refresh_token": self._refresh_token}
                 )
                 return
-            except (DolomitiAuthError, DolomitiApiError, aiohttp.ClientError, ValueError):
+            except (DolomitiAuthError, DolomitiApiError, aiohttp.ClientError, TimeoutError, ValueError):
                 _LOGGER.debug("Refresh token scaduto, nuovo login")
                 self._refresh_token = None
         await self.login()
 
     # ------------------------------ API ------------------------------------
+    def _drop_token(self, used: str | None) -> None:
+        """Token rifiutato: si butta (solo se nel frattempo non è già stato rinnovato)."""
+        if used == self._access_token:
+            self._access_token = None
+            self._refresh_token = None
+
     async def _get(self, path: str, params: dict | None = None, _retry: bool = True) -> Any:
         await self._ensure_token()
+        used = self._access_token
         try:
-            async with self._session.get(
+            async with self._slots, self._session.get(
                 f"{API_BASE}{path}",
+                timeout=REQUEST_TIMEOUT,
                 params={"profile": PROFILE, **(params or {})},
                 headers={
                     "Authorization": f"Bearer {self._access_token}",
@@ -651,17 +785,20 @@ class DolomitiEnergiaApi:
                     "User-Agent": USER_AGENT,
                 },
             ) as resp:
-                if resp.status == 401 and _retry:
-                    self._access_token = None
-                    self._refresh_token = None
-                    return await self._get(path, params, _retry=False)
                 if resp.status == 401:
-                    raise DolomitiAuthError("Accesso alle API negato")
-                if resp.status >= 400:
+                    self._drop_token(used)
+                    if not _retry:
+                        raise DolomitiAuthError("Accesso alle API negato")
+                elif resp.status >= 400:
                     raise DolomitiApiError(f"{path}: HTTP {resp.status}")
-                return await resp.json(content_type=None)
+                else:
+                    return await resp.json(content_type=None)
+        except TimeoutError as err:
+            raise DolomitiApiError(f"{path}: il portale non risponde") from err
         except aiohttp.ClientError as err:
             raise DolomitiApiError(f"Errore di rete: {err}") from err
+        # 401: nuovo tentativo con un token nuovo, fuori dal limite di richieste in corso
+        return await self._get(path, params, _retry=False)
 
     async def get_fiscal_code(self) -> str:
         if self._fiscal_code:
@@ -774,9 +911,11 @@ class DolomitiEnergiaApi:
         if not uuid[0]:
             raise DolomitiApiError("Link della bolletta non valido")
         await self._ensure_token()
+        used = self._access_token
         try:
-            async with self._session.get(
+            async with self._slots, self._session.get(
                 f"{API_BASE}/secure/garda/docs/{uuid[0]}",
+                timeout=PDF_TIMEOUT,
                 params={"t": token} if token else None,
                 headers={
                     "Authorization": f"Bearer {self._access_token}",
@@ -787,14 +926,18 @@ class DolomitiEnergiaApi:
                 },
             ) as resp:
                 if resp.status == 401 and _retry:
-                    self._access_token = None
-                    self._refresh_token = None
-                    return await self.get_bill_pdf(bill_url, _retry=False)
-                if resp.status >= 400:
+                    self._drop_token(used)
+                    body = None
+                elif resp.status >= 400:
                     raise DolomitiApiError(f"PDF bolletta: HTTP {resp.status}")
-                body = await resp.read()
+                else:
+                    body = await resp.read()
+        except TimeoutError as err:
+            raise DolomitiApiError("PDF bolletta: il portale non risponde") from err
         except aiohttp.ClientError as err:
             raise DolomitiApiError(f"Errore di rete: {err}") from err
+        if body is None:
+            return await self.get_bill_pdf(bill_url, _retry=False)
         return _extract_pdf(body)
 
     async def get_favourite_consumption_raw(self) -> Any:

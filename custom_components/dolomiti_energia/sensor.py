@@ -188,6 +188,18 @@ def _month2g_attrs(d: DolomitiData) -> dict[str, Any]:
     }
 
 
+def _due_attrs(d: DolomitiData, bill: dict | None) -> dict[str, Any]:
+    if not bill:
+        return {}
+    sd = d.supply_by_key(bill.get("supply_key") or "")
+    attrs = _bill_attrs(bill) | {"importo": bill["amount"]}
+    if sd is not None:
+        attrs["addebito_automatico"] = sd.auto_payment
+        if len(d.supplies) > 1:
+            attrs["utenza"] = sd.label
+    return attrs
+
+
 def _payments_attrs(d: DolomitiData) -> dict[str, Any]:
     p = d.payments or {}
     return {
@@ -199,6 +211,14 @@ def _payments_attrs(d: DolomitiData) -> dict[str, Any]:
 
 
 _STATI = {"PAYED": "Pagata", "PAID": "Pagata", "NOT_PAYED": "Da pagare", "EXPIRED": "Scaduta"}
+
+
+def _utenza(d: DolomitiData, bill: dict) -> dict[str, Any]:
+    """Con più utenze dello stesso tipo, a quale appartiene la bolletta."""
+    if not d.is_multi(bill["commodity"] or ""):
+        return {}
+    sd = d.supply_by_key(bill.get("supply_key") or "")
+    return {"utenza": sd.label if sd else None, "utenza_id": sd.key if sd else None}
 
 
 def _history_attrs(d: DolomitiData) -> dict[str, Any]:
@@ -221,17 +241,22 @@ def _history_attrs(d: DolomitiData) -> dict[str, Any]:
             "stato": stato,
             "pagata": b["paid"],
             "riportata": riportata,
+            **_utenza(d, b),
         })
         if anno and not riportata:
             t = anni.setdefault(str(anno), {"luce": 0.0, "gas": 0.0, "totale": 0.0, "numero": 0})
             t[b["commodity"] or "altro"] = round(t.get(b["commodity"] or "altro", 0) + (b["amount"] or 0), 2)
             t["totale"] = round(t["totale"] + (b["amount"] or 0), 2)
             t["numero"] += 1
-    return {"bollette": bollette, "anni": anni}
+    utenze = [{"id": sd.key, "nome": sd.label, "fornitura": sd.kind} for sd in d.supplies]
+    return {"bollette": bollette, "anni": anni, "utenze": utenze}
 
 
 def _price_attrs(d: DolomitiData, kind: str) -> dict[str, Any]:
-    p = d.prices.get(kind)
+    return _price_attrs_of(d.prices.get(kind))
+
+
+def _price_attrs_of(p: dict | None) -> dict[str, Any]:
     if not p:
         return {}
     return {
@@ -243,7 +268,19 @@ def _price_attrs(d: DolomitiData, kind: str) -> dict[str, Any]:
         "quota_fissa_mese_iva_inclusa": p.get("quota_fissa_mese"),
         "prezzo_medio_tutto_compreso": p.get("prezzo_medio"),
         "nota": "costo variabile = consumi + imposte, IVA inclusa (senza quote fisse)",
-    }
+    } | ({"costo_per_fascia": p["fasce"]} if p.get("fasce") else {})
+
+
+def _band(d: DolomitiData, band: str) -> float | None:
+    return ((d.prices.get("luce") or {}).get("fasce") or {}).get(band)
+
+
+_BAND_INFO = {
+    "F1": "lun-ven 8-19",
+    "F2": "lun-ven 7-8 e 19-23, sabato 7-23",
+    "F3": "notte 23-7, domenica e festivi",
+    "F23": "lun-ven 19-8, sabato, domenica e festivi",
+}
 
 
 # ---------------------------------------------------------------------------
@@ -307,8 +344,22 @@ SENSORS: tuple[DolomitiSensorDescription, ...] = (
     DolomitiSensorDescription(
         key="prossima_scadenza", translation_key="prossima_scadenza",
         device_class=SensorDeviceClass.DATE, icon="mdi:calendar-alert",
-        value_fn=lambda d: d.next_due["due_date"] if d.next_due else None,
-        attrs_fn=lambda d: _bill_attrs(d.next_due) | ({"importo": d.next_due["amount"]} if d.next_due else {}),
+        value_fn=lambda d: (d.next_due() or {}).get("due_date"),
+        attrs_fn=lambda d: _due_attrs(d, d.next_due()),
+    ),
+    DolomitiSensorDescription(
+        key="prossima_scadenza_luce", translation_key="prossima_scadenza_luce",
+        device_class=SensorDeviceClass.DATE, icon="mdi:calendar-alert",
+        value_fn=lambda d: (d.next_due("luce") or {}).get("due_date"),
+        attrs_fn=lambda d: _due_attrs(d, d.next_due("luce")),
+        exists_fn=lambda d: _has_luce(d) or bool(d.bills_of(commodity="luce")),
+    ),
+    DolomitiSensorDescription(
+        key="prossima_scadenza_gas", translation_key="prossima_scadenza_gas",
+        device_class=SensorDeviceClass.DATE, icon="mdi:calendar-alert",
+        value_fn=lambda d: (d.next_due("gas") or {}).get("due_date"),
+        attrs_fn=lambda d: _due_attrs(d, d.next_due("gas")),
+        exists_fn=lambda d: _has_gas(d) or bool(d.bills_of(commodity="gas")),
     ),
     _money("fatturato_anno", "mdi:sigma", lambda d: d.year_total(dt_util.now().year),
            lambda d: {"bollette_totali_scaricate": len(d.bills)}),
@@ -409,6 +460,17 @@ SENSORS: tuple[DolomitiSensorDescription, ...] = (
         value_fn=lambda d: (d.prices.get("luce") or {}).get("prezzo_medio"),
         attrs_fn=lambda d: _price_attrs(d, "luce"), exists_fn=_has_luce,
     ),
+    *(
+        DolomitiSensorDescription(
+            key=f"luce_costo_{band.lower()}", translation_key=f"luce_costo_{band.lower()}",
+            native_unit_of_measurement="EUR/kWh", suggested_display_precision=4, icon="mdi:cash-clock",
+            value_fn=lambda d, band=band: _band(d, band),
+            attrs_fn=lambda d, band=band: {"fascia": _BAND_INFO[band],
+                                           "dalla_bolletta": (d.prices.get("luce") or {}).get("periodo")},
+            exists_fn=lambda d, band=band: _band(d, band) is not None,
+        )
+        for band in ("F1", "F2", "F3", "F23")
+    ),
     DolomitiSensorDescription(
         key="gas_prezzo_variabile", translation_key="gas_prezzo_variabile",
         native_unit_of_measurement="EUR/m³", suggested_display_precision=4, icon="mdi:cash-plus",
@@ -469,21 +531,195 @@ SENSORS: tuple[DolomitiSensorDescription, ...] = (
 )
 
 
+# ---------------------------------------------------------------------------
+#  Sensori per singola utenza (solo con più forniture dello stesso tipo)
+# ---------------------------------------------------------------------------
+@dataclass(frozen=True, kw_only=True)
+class SupplySensorDescription(SensorEntityDescription):
+    value_fn: Callable[[SupplyData, DolomitiData], Any]
+    attrs_fn: Callable[[SupplyData, DolomitiData], dict[str, Any]] = lambda sd, d: {}
+    exists_fn: Callable[[SupplyData, DolomitiData], bool] = lambda sd, d: True
+
+
+def _sd_price(sd: SupplyData, key: str) -> Any:
+    return (sd.prices or {}).get(key)
+
+
+def _supply_sensors(kind: str) -> tuple[SupplySensorDescription, ...]:
+    luce = kind == "luce"
+    unit = KWH if luce else M3
+    volume = dict(device_class=SensorDeviceClass.ENERGY if luce else SensorDeviceClass.GAS,
+                  native_unit_of_measurement=unit)
+    money = dict(device_class=SensorDeviceClass.MONETARY, native_unit_of_measurement=EUR)
+    is_2g = lambda sd, d: sd.has_2g  # noqa: E731
+    sensors = [
+        SupplySensorDescription(
+            key="ultima_bolletta", translation_key="utenza_ultima_bolletta", icon="mdi:file-document-outline",
+            value_fn=lambda sd, d: _amount(d.last_bill(supply=sd)),
+            attrs_fn=lambda sd, d: _bill_attrs(d.last_bill(supply=sd)), **money,
+        ),
+        SupplySensorDescription(
+            key="prossima_scadenza", translation_key="utenza_prossima_scadenza", icon="mdi:calendar-alert",
+            device_class=SensorDeviceClass.DATE,
+            value_fn=lambda sd, d: (d.next_due(supply=sd) or {}).get("due_date"),
+            attrs_fn=lambda sd, d: _due_attrs(d, d.next_due(supply=sd)),
+        ),
+        SupplySensorDescription(
+            key="spesa_anno", translation_key="utenza_spesa_anno", icon="mdi:sigma",
+            value_fn=lambda sd, d: d.year_total(dt_util.now().year, supply=sd), **money,
+        ),
+        SupplySensorDescription(
+            key="costo_medio", translation_key="utenza_costo_medio", icon="mdi:chart-line",
+            value_fn=lambda sd, d: d.monthly_cost(supply=sd),
+            attrs_fn=lambda sd, d: {"calcolo": "media al mese, ultimi 12 mesi"}, **money,
+        ),
+        SupplySensorDescription(
+            key="consumo_anno", translation_key="utenza_consumo_anno",
+            icon="mdi:lightning-bolt" if luce else "mdi:fire",
+            value_fn=lambda sd, d: sd.billed_total("total"),
+            attrs_fn=lambda sd, d: _monthly_attrs(sd), **volume,
+        ),
+        SupplySensorDescription(
+            key="consumo_ultimo_mese", translation_key="utenza_consumo_ultimo_mese",
+            icon="mdi:lightning-bolt-outline" if luce else "mdi:fire-circle",
+            value_fn=lambda sd, d: _last_month_value(sd),
+            attrs_fn=lambda sd, d: _last_month_attrs(sd), **volume,
+        ),
+        SupplySensorDescription(
+            key="lettura", translation_key="utenza_lettura", icon="mdi:meter-electric" if luce else "mdi:meter-gas",
+            state_class=SensorStateClass.TOTAL_INCREASING,
+            value_fn=lambda sd, d: _reading(sd, "totale" if luce else "f0"),
+            attrs_fn=lambda sd, d: _reading_attrs(sd), **volume,
+        ),
+        SupplySensorDescription(
+            key="costo_unita", translation_key="utenza_costo_kwh" if luce else "utenza_costo_smc",
+            native_unit_of_measurement="EUR/kWh" if luce else "EUR/m³", suggested_display_precision=4,
+            icon="mdi:cash-plus",
+            value_fn=lambda sd, d: _sd_price(sd, "costo_variabile"),
+            attrs_fn=lambda sd, d: _price_attrs_of(sd.prices),
+        ),
+        SupplySensorDescription(
+            key="quota_fissa", translation_key="utenza_quota_fissa", icon="mdi:cash-lock",
+            value_fn=lambda sd, d: _sd_price(sd, "quota_fissa_mese"), **money,
+        ),
+        SupplySensorDescription(
+            key="offerta", translation_key="utenza_offerta", icon="mdi:file-sign",
+            entity_category=EntityCategory.DIAGNOSTIC,
+            value_fn=lambda sd, d: sd.detail("offerName"),
+            attrs_fn=lambda sd, d: _contract_attrs(sd),
+        ),
+        SupplySensorDescription(
+            key="scadenza_offerta", translation_key="utenza_scadenza_offerta", icon="mdi:calendar-end",
+            device_class=SensorDeviceClass.DATE,
+            value_fn=lambda sd, d: _detail_date(sd, "offerEndDate"),
+            attrs_fn=lambda sd, d: {"inizio": _iso(_detail_date(sd, "offerStartDate"))},
+        ),
+    ]
+    if luce:
+        sensors += [
+            *(
+                SupplySensorDescription(
+                    key=f"{band}_anno", translation_key=f"utenza_{band}_anno",
+                    icon=f"mdi:numeric-{band[1]}-box",
+                    value_fn=lambda sd, d, band=band: sd.billed_total(band),
+                    attrs_fn=lambda sd, d, band=band: _monthly_attrs(sd, band), **volume,
+                )
+                for band in ("f1", "f2", "f3")
+            ),
+            SupplySensorDescription(
+                key="consumo_giorno", translation_key="utenza_consumo_giorno", icon="mdi:calendar-today",
+                value_fn=lambda sd, d: _r(_m2g(sd, "m2g_day", "total")),
+                attrs_fn=lambda sd, d: _day_attrs(sd), exists_fn=is_2g, **volume,
+            ),
+            SupplySensorDescription(
+                key="consumo_settimana", translation_key="utenza_consumo_settimana", icon="mdi:calendar-week",
+                value_fn=lambda sd, d: _r(_m2g(sd, "m2g_week", "total")),
+                attrs_fn=lambda sd, d: _week_attrs(sd), exists_fn=is_2g, **volume,
+            ),
+            SupplySensorDescription(
+                key="consumo_mese", translation_key="utenza_consumo_mese", icon="mdi:flash-outline",
+                value_fn=lambda sd, d: _r(_m2g(sd, "m2g_month", "total")),
+                attrs_fn=lambda sd, d: _month2g_attrs(sd), exists_fn=is_2g, **volume,
+            ),
+            SupplySensorDescription(
+                key="picco_giorno", translation_key="utenza_picco_giorno", icon="mdi:flash-alert",
+                device_class=SensorDeviceClass.POWER, native_unit_of_measurement=UnitOfPower.KILO_WATT,
+                value_fn=lambda sd, d: _r(_m2g(sd, "m2g_day", "powerPeak")),
+                attrs_fn=lambda sd, d: {"data": _iso(sd.m2g_day_date), "fascia": _m2g(sd, "m2g_day", "rangePeakPower")},
+                exists_fn=is_2g,
+            ),
+            SupplySensorDescription(
+                key="potenza_disponibile", translation_key="utenza_potenza_disponibile", icon="mdi:gauge-full",
+                device_class=SensorDeviceClass.POWER, native_unit_of_measurement=UnitOfPower.KILO_WATT,
+                entity_category=EntityCategory.DIAGNOSTIC,
+                value_fn=lambda sd, d: _r(sd.detail("powerAvailable"), 2),
+                attrs_fn=lambda sd, d: {"contrattuale_kw": _r(sd.detail("powerContract"), 2),
+                                        "tensione": sd.detail("voltagePhase")},
+            ),
+            *(
+                SupplySensorDescription(
+                    key=f"costo_{band.lower()}", translation_key=f"utenza_costo_{band.lower()}",
+                    native_unit_of_measurement="EUR/kWh", suggested_display_precision=4, icon="mdi:cash-clock",
+                    value_fn=lambda sd, d, band=band: (_sd_price(sd, "fasce") or {}).get(band),
+                    attrs_fn=lambda sd, d, band=band: {"fascia": _BAND_INFO[band]},
+                    exists_fn=lambda sd, d, band=band: (_sd_price(sd, "fasce") or {}).get(band) is not None,
+                )
+                for band in ("F1", "F2", "F3", "F23")
+            ),
+        ]
+    return tuple(sensors)
+
+
+SUPPLY_SENSORS = {"luce": _supply_sensors("luce"), "gas": _supply_sensors("gas")}
+
+
+def _supply_entities(d: DolomitiData):
+    """(fornitura, descrizione) dei sensori per utenza da creare."""
+    for sd in d.supplies:
+        if not d.is_multi(sd.kind):
+            continue
+        for desc in SUPPLY_SENSORS[sd.kind]:
+            if desc.exists_fn(sd, d):
+                yield sd, desc
+
+
+def entity_signature(d: DolomitiData | None) -> tuple:
+    """Quali sensori esistono: se cambia (nuova utenza, nuove fasce...) si ricarica."""
+    if d is None:
+        return ()
+    main = tuple(desc.key for desc in SENSORS if desc.exists_fn(d))
+    per_supply = tuple((sd.key, desc.key) for sd, desc in _supply_entities(d))
+    return main + per_supply
+
+
 async def async_setup_entry(
     hass: HomeAssistant, entry: DolomitiConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
     coordinator = entry.runtime_data
-    async_add_entities(
-        DolomitiSensor(coordinator, entry, desc)
-        for desc in SENSORS
-        if desc.exists_fn(coordinator.data)
+    data = coordinator.data
+    coordinator.signature = entity_signature(data)
+    entities: list[SensorEntity] = [
+        DolomitiSensor(coordinator, entry, desc) for desc in SENSORS if desc.exists_fn(data)
+    ]
+    entities += [DolomitiSupplySensor(coordinator, entry, sd, desc) for sd, desc in _supply_entities(data)]
+    async_add_entities(entities)
+
+
+def _account_device(entry: DolomitiConfigEntry) -> DeviceInfo:
+    return DeviceInfo(
+        identifiers={(DOMAIN, entry.unique_id)},
+        name="Dolomiti Energia",
+        manufacturer="Dolomiti Energia",
+        model="Area clienti MyDolomiti",
+        entry_type=DeviceEntryType.SERVICE,
+        configuration_url="https://mydolomiti.dolomitienergia.it",
     )
 
 
 class DolomitiSensor(CoordinatorEntity[DolomitiCoordinator], SensorEntity):
     _attr_has_entity_name = True
     # Elenchi lunghi: utili alle card, inutili nello storico del database
-    _unrecorded_attributes = frozenset({"bollette", "anni", "orari", "giorni", "mesi", "storico"})
+    _unrecorded_attributes = frozenset({"bollette", "anni", "orari", "giorni", "mesi", "storico", "utenze"})
     entity_description: DolomitiSensorDescription
 
     def __init__(
@@ -495,14 +731,7 @@ class DolomitiSensor(CoordinatorEntity[DolomitiCoordinator], SensorEntity):
         super().__init__(coordinator)
         self.entity_description = description
         self._attr_unique_id = f"{entry.unique_id}_{description.key}"
-        self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, entry.unique_id)},
-            name="Dolomiti Energia",
-            manufacturer="Dolomiti Energia",
-            model="Area clienti MyDolomiti",
-            entry_type=DeviceEntryType.SERVICE,
-            configuration_url="https://mydolomiti.dolomitienergia.it",
-        )
+        self._attr_device_info = _account_device(entry)
 
     @property
     def native_value(self) -> Any:
@@ -517,3 +746,61 @@ class DolomitiSensor(CoordinatorEntity[DolomitiCoordinator], SensorEntity):
             return self.entity_description.attrs_fn(self.coordinator.data)
         except (KeyError, TypeError, ValueError, AttributeError):
             return {}
+
+
+class DolomitiSupplySensor(CoordinatorEntity[DolomitiCoordinator], SensorEntity):
+    """Sensore di una singola utenza: un dispositivo per fornitura (es. "Luce – Via Roma 12")."""
+
+    _attr_has_entity_name = True
+    _unrecorded_attributes = frozenset({"orari", "giorni", "mesi", "storico"})
+    entity_description: SupplySensorDescription
+
+    def __init__(
+        self,
+        coordinator: DolomitiCoordinator,
+        entry: DolomitiConfigEntry,
+        sd: SupplyData,
+        description: SupplySensorDescription,
+    ) -> None:
+        super().__init__(coordinator)
+        self.entity_description = description
+        self._key = sd.key
+        self._attr_unique_id = f"{entry.unique_id}_{sd.key}_{description.key}"
+        name = f"{'Luce' if sd.kind == 'luce' else 'Gas'} – {sd.label}"
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, f"{entry.unique_id}_{sd.key}")},
+            name=name,
+            manufacturer="Dolomiti Energia",
+            model=f"Fornitura {sd.kind}" + (" (contatore 2G)" if sd.has_2g else ""),
+            entry_type=DeviceEntryType.SERVICE,
+            via_device=(DOMAIN, entry.unique_id),
+            configuration_url="https://mydolomiti.dolomitienergia.it",
+        )
+
+    @property
+    def _sd(self) -> SupplyData | None:
+        return self.coordinator.data.supply_by_key(self._key) if self.coordinator.data else None
+
+    @property
+    def available(self) -> bool:
+        return super().available and self._sd is not None
+
+    @property
+    def native_value(self) -> Any:
+        sd = self._sd
+        if sd is None:
+            return None
+        try:
+            return self.entity_description.value_fn(sd, self.coordinator.data)
+        except (KeyError, TypeError, ValueError, AttributeError, ZeroDivisionError):
+            return None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        sd = self._sd
+        if sd is None:
+            return {}
+        try:
+            return {"utenza": sd.label} | self.entity_description.attrs_fn(sd, self.coordinator.data)
+        except (KeyError, TypeError, ValueError, AttributeError):
+            return {"utenza": sd.label}

@@ -17,7 +17,7 @@ Integrazione **non ufficiale** che legge le bollette di luce e gas dall'area cli
 | Ultima bolletta / luce / gas | Importo, con periodo, scadenza e stato negli attributi |
 | Importo da pagare | Somma delle bollette non pagate (con pagamenti scaduti e rateizzazioni) |
 | Bollette non pagate | Numero di bollette non pagate |
-| Prossima scadenza | Data della prossima bolletta da pagare |
+| Prossima scadenza / luce / gas | Data della prossima scadenza (anche con addebito automatico RID/SEPA), con importo negli attributi |
 | Fatturato anno corrente | Totale bollette dell'anno |
 | Spesa luce / gas anno corrente | Totale dell'anno separato per fornitura |
 | Costo medio mensile luce / gas | Media al mese degli ultimi 12 mesi |
@@ -66,7 +66,19 @@ Integrazione **non ufficiale** che legge le bollette di luce e gas dall'area cli
 | Costo luce al kWh | Costo di ogni kWh in più: consumi + accisa, IVA inclusa, senza quote fisse (ideale per ricariche auto e stime) |
 | Quota fissa luce | Quote fisse mensili (vendita, rete, potenza), IVA inclusa |
 | Prezzo medio luce | Totale bolletta / kWh, tutto compreso |
+| Costo luce F1 / F2 / F3 / F23 al kWh | Solo con offerte biorarie o multiorarie: costo di ogni kWh in più per fascia, tutto compreso come sopra |
 | Costo gas al Smc / Quota fissa gas / Prezzo medio gas | Gli stessi valori per il gas |
+
+### Più utenze con lo stesso account
+Se nell'area clienti hai più forniture dello stesso tipo (ad esempio due contatori luce
+in due case), l'integrazione crea **un dispositivo per ogni utenza**, ad esempio
+*Luce – Via Roma 12*, con ultima bolletta, prossima scadenza, spesa dell'anno, consumi,
+letture, contatore 2G, prezzi e contratto di quella fornitura. Le bollette vengono
+abbinate all'utenza giusta tramite il conto contrattuale.
+
+I sensori del dispositivo principale restano gli stessi: i totali (spesa dell'anno,
+costo medio) sommano tutte le utenze, mentre consumi, contratto e prezzi sono quelli
+della prima fornitura. Con una sola luce e un solo gas non cambia nulla.
 
 ## Card "Storico bollette" con PDF
 
@@ -77,13 +89,18 @@ L'integrazione registra in automatico la card `custom:dolomiti-bills-card`
 type: custom:dolomiti-bills-card
 title: Storico bollette luce   # facoltativo
 fornitura: luce                # luce | gas | tutte
+utenza: Via Roma 12            # facoltativo: con più utenze, solo quelle di quell'indirizzo
 ```
 
 Mostra le bollette raggruppate per anno, con i pulsanti **Apri PDF** e **Scarica PDF**.
 I PDF vengono scaricati dall'area clienti solo quando servono, passando da
-Home Assistant con il tuo login, e conservati in `/config/dolomiti_energia/bollette/`.
+Home Assistant con il tuo login, e archiviati in **Media** (`dolomiti/fatture/`).
 
 I dati vengono aggiornati ogni 6 ore. I consumi orari del contatore 2G arrivano con 1-2 giorni di ritardo.
+
+All'avvio di Home Assistant l'integrazione mostra subito gli ultimi dati salvati e
+aggiorna dal portale in background, così non rallenta l'avvio anche quando MyDolomiti
+è lento.
 
 ## Plancia di esempio
 

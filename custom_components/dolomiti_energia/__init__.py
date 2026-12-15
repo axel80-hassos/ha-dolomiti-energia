@@ -9,13 +9,15 @@ import aiohttp
 from homeassistant.components.frontend import add_extra_js_url
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.const import CONF_EMAIL, CONF_PASSWORD, Platform
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.aiohttp_client import async_create_clientsession
+from homeassistant.helpers.storage import Store
 
 from .api import DolomitiEnergiaApi
 from .const import DOMAIN
-from .coordinator import DolomitiConfigEntry, DolomitiCoordinator
+from .coordinator import STORAGE_VERSION, DolomitiConfigEntry, DolomitiCoordinator
 from .pdf_view import DolomitiBillPdfView
+from .sensor import entity_signature
 
 PLATFORMS = [Platform.SENSOR]
 
@@ -48,12 +50,40 @@ async def async_setup_entry(hass: HomeAssistant, entry: DolomitiConfigEntry) -> 
     session = async_create_clientsession(hass, cookie_jar=aiohttp.CookieJar(quote_cookie=False))
     api = DolomitiEnergiaApi(session, entry.data[CONF_EMAIL], entry.data[CONF_PASSWORD])
     coordinator = DolomitiCoordinator(hass, entry, api)
-    await coordinator.async_config_entry_first_refresh()
+
+    cached = await coordinator.async_load_cache()
+    if cached is not None:
+        # Avvio immediato con gli ultimi dati salvati; il portale si interroga dopo,
+        # in background, senza rallentare l'avvio di Home Assistant.
+        coordinator.async_set_updated_data(cached)
+    else:
+        # Prima installazione (o cache non valida): bisogna aspettare il portale
+        await coordinator.async_config_entry_first_refresh()
+
     entry.runtime_data = coordinator
     await _async_register_frontend(hass)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+
+    @callback
+    def _check_entities() -> None:
+        """Nuova utenza, nuove fasce di prezzo...: ricarica per creare i sensori."""
+        if coordinator.data is not None and entity_signature(coordinator.data) != coordinator.signature:
+            coordinator.signature = entity_signature(coordinator.data)
+            hass.config_entries.async_schedule_reload(entry.entry_id)
+
+    entry.async_on_unload(coordinator.async_add_listener(_check_entities))
+
+    if cached is not None:
+        entry.async_create_background_task(
+            hass, coordinator.async_refresh(), f"{DOMAIN} aggiornamento all'avvio"
+        )
     return True
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: DolomitiConfigEntry) -> bool:
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: DolomitiConfigEntry) -> None:
+    """Integrazione rimossa: cancella anche i dati salvati (e la sessione)."""
+    await Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}").async_remove()

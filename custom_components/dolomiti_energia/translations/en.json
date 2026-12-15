@@ -160,6 +160,96 @@
       },
       "gas_prezzo_medio": {
         "name": "Gas average price"
+      },
+      "prossima_scadenza_luce": {
+        "name": "Next electricity due date"
+      },
+      "prossima_scadenza_gas": {
+        "name": "Next gas due date"
+      },
+      "luce_costo_f1": {
+        "name": "Electricity F1 cost per kWh"
+      },
+      "luce_costo_f2": {
+        "name": "Electricity F2 cost per kWh"
+      },
+      "luce_costo_f3": {
+        "name": "Electricity F3 cost per kWh"
+      },
+      "luce_costo_f23": {
+        "name": "Electricity F23 cost per kWh"
+      },
+      "utenza_ultima_bolletta": {
+        "name": "Last bill"
+      },
+      "utenza_prossima_scadenza": {
+        "name": "Next due date"
+      },
+      "utenza_spesa_anno": {
+        "name": "Spending this year"
+      },
+      "utenza_costo_medio": {
+        "name": "Average monthly cost"
+      },
+      "utenza_consumo_anno": {
+        "name": "Consumption this year (billed)"
+      },
+      "utenza_consumo_ultimo_mese": {
+        "name": "Consumption last month (billed)"
+      },
+      "utenza_lettura": {
+        "name": "Meter reading"
+      },
+      "utenza_costo_kwh": {
+        "name": "Cost per kWh"
+      },
+      "utenza_costo_smc": {
+        "name": "Cost per Smc"
+      },
+      "utenza_quota_fissa": {
+        "name": "Monthly fixed fee"
+      },
+      "utenza_offerta": {
+        "name": "Offer"
+      },
+      "utenza_scadenza_offerta": {
+        "name": "Offer end date"
+      },
+      "utenza_f1_anno": {
+        "name": "F1 consumption this year"
+      },
+      "utenza_f2_anno": {
+        "name": "F2 consumption this year"
+      },
+      "utenza_f3_anno": {
+        "name": "F3 consumption this year"
+      },
+      "utenza_consumo_giorno": {
+        "name": "Consumption last day"
+      },
+      "utenza_consumo_settimana": {
+        "name": "Consumption this week"
+      },
+      "utenza_consumo_mese": {
+        "name": "Consumption this month"
+      },
+      "utenza_picco_giorno": {
+        "name": "Power peak last day"
+      },
+      "utenza_potenza_disponibile": {
+        "name": "Available power"
+      },
+      "utenza_costo_f1": {
+        "name": "F1 cost per kWh"
+      },
+      "utenza_costo_f2": {
+        "name": "F2 cost per kWh"
+      },
+      "utenza_costo_f3": {
+        "name": "F3 cost per kWh"
+      },
+      "utenza_costo_f23": {
+        "name": "F23 cost per kWh"
       }
     }
   }

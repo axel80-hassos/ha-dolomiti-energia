@@ -160,6 +160,96 @@
       },
       "gas_prezzo_medio": {
         "name": "Prezzo medio gas"
+      },
+      "prossima_scadenza_luce": {
+        "name": "Prossima scadenza luce"
+      },
+      "prossima_scadenza_gas": {
+        "name": "Prossima scadenza gas"
+      },
+      "luce_costo_f1": {
+        "name": "Costo luce F1 al kWh"
+      },
+      "luce_costo_f2": {
+        "name": "Costo luce F2 al kWh"
+      },
+      "luce_costo_f3": {
+        "name": "Costo luce F3 al kWh"
+      },
+      "luce_costo_f23": {
+        "name": "Costo luce F23 al kWh"
+      },
+      "utenza_ultima_bolletta": {
+        "name": "Ultima bolletta"
+      },
+      "utenza_prossima_scadenza": {
+        "name": "Prossima scadenza"
+      },
+      "utenza_spesa_anno": {
+        "name": "Spesa anno corrente"
+      },
+      "utenza_costo_medio": {
+        "name": "Costo medio mensile"
+      },
+      "utenza_consumo_anno": {
+        "name": "Consumo anno (fatturato)"
+      },
+      "utenza_consumo_ultimo_mese": {
+        "name": "Consumo ultimo mese (fatturato)"
+      },
+      "utenza_lettura": {
+        "name": "Lettura contatore"
+      },
+      "utenza_costo_kwh": {
+        "name": "Costo al kWh"
+      },
+      "utenza_costo_smc": {
+        "name": "Costo al Smc"
+      },
+      "utenza_quota_fissa": {
+        "name": "Quota fissa mensile"
+      },
+      "utenza_offerta": {
+        "name": "Offerta"
+      },
+      "utenza_scadenza_offerta": {
+        "name": "Scadenza offerta"
+      },
+      "utenza_f1_anno": {
+        "name": "Consumo F1 anno"
+      },
+      "utenza_f2_anno": {
+        "name": "Consumo F2 anno"
+      },
+      "utenza_f3_anno": {
+        "name": "Consumo F3 anno"
+      },
+      "utenza_consumo_giorno": {
+        "name": "Consumo ultimo giorno"
+      },
+      "utenza_consumo_settimana": {
+        "name": "Consumo settimana"
+      },
+      "utenza_consumo_mese": {
+        "name": "Consumo mese corrente"
+      },
+      "utenza_picco_giorno": {
+        "name": "Picco potenza ultimo giorno"
+      },
+      "utenza_potenza_disponibile": {
+        "name": "Potenza disponibile"
+      },
+      "utenza_costo_f1": {
+        "name": "Costo F1 al kWh"
+      },
+      "utenza_costo_f2": {
+        "name": "Costo F2 al kWh"
+      },
+      "utenza_costo_f3": {
+        "name": "Costo F3 al kWh"
+      },
+      "utenza_costo_f23": {
+        "name": "Costo F23 al kWh"
       }
     }
   }
